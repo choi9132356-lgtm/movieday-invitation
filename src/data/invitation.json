@@ -1,0 +1,51 @@
+{
+  "couple": {
+    "groom": "이도윤",
+    "bride": "한서윤"
+  },
+  "date": "2027-05-22",
+  "time": "14:00",
+  "greeting": [
+    "서로의 평범한 하루를 특별하게 만들어 주던 두 사람이",
+    "이제 한 걸음씩 같은 길을 걸어가려 합니다.",
+    "그 첫날을 함께해 주시면 더없이 기쁘겠습니다."
+  ],
+  "venue": {
+    "name": "메이 가든 웨딩홀 (가상)",
+    "hall": "2층 가든홀",
+    "address": "서울특별시 중구 세종대로 110 (예시 주소)"
+  },
+  "video": {
+    "src": "",
+    "poster": "/media/ceremony.webp"
+  },
+  "photos": [
+    {
+      "src": "/media/couple.webp",
+      "alt": "바닷가에서 함께 선 웨딩 커플"
+    },
+    {
+      "src": "/media/ceremony.webp",
+      "alt": "야외 예식에서 미소 짓는 웨딩 커플"
+    },
+    {
+      "src": "/media/detail.webp",
+      "alt": "꽃다발과 웨딩 링"
+    }
+  ],
+  "accounts": [
+    {
+      "side": "신랑 측",
+      "bank": "예시은행",
+      "holder": "이도윤",
+      "number": "000-0000-0000"
+    },
+    {
+      "side": "신부 측",
+      "bank": "예시은행",
+      "holder": "한서윤",
+      "number": "000-0000-0001"
+    }
+  ],
+  "isSample": true
+}
