@@ -4,7 +4,8 @@ import QRCode from 'qrcode'
 import defaultInvitation from './data/invitation.json'
 import { calendarDays, daysUntil, weddingTime } from './wedding-date.js'
 
-const invitation = {
+const props = defineProps({ details: Object, preview: Boolean })
+const invitation = props.details ?? {
   ...defaultInvitation,
   ...JSON.parse(import.meta.env.VITE_INVITATION_DETAILS || '{}'),
 }
@@ -16,7 +17,7 @@ const now = ref(new Date())
 const dayCount = computed(() => daysUntil(date, now.value))
 const countdown = computed(() => dayCount.value === 0 ? 'D-DAY' : dayCount.value > 0 ? 'D−' + dayCount.value : 'D+' + Math.abs(dayCount.value))
 const title = couple.groom + ' · ' + couple.bride + '의 결혼식'
-const inviteIsOnline = /^https?:$/.test(window.location.protocol)
+const inviteIsOnline = !props.preview && /^https?:$/.test(window.location.protocol)
 const shareUrl = new URL(window.location.pathname, window.location.origin).href
 const videoFailed = ref(false)
 const status = ref('')
@@ -31,7 +32,7 @@ let clock
 let statusTimer
 
 onMounted(() => {
-  document.title = title + ' | 무비데이'
+  if (!props.preview) document.title = title + ' | 무비데이'
   clock = setInterval(() => { now.value = new Date() }, 1000)
 })
 onUnmounted(() => {
@@ -95,7 +96,7 @@ const mapQuery = encodeURIComponent(venue.address.replace(/\s*\(예시 주소\)$
     <a class="wordmark" href="#cover" aria-label="청첩장 첫 화면">MOVIEDAY</a>
     <nav aria-label="청첩장 메뉴">
       <a href="#schedule">예식 안내</a>
-      <a href="#gallery">갤러리</a>
+      <a v-if="photos.length" href="#gallery">갤러리</a>
       <a href="#location">오시는 길</a>
     </nav>
   </header>
@@ -112,7 +113,7 @@ const mapQuery = encodeURIComponent(venue.address.replace(/\s*\(예시 주소\)$
       <img v-if="photos.length" class="cover-photo" :src="photos[0].src" :alt="photos[0].alt" fetchpriority="high">
     </section>
 
-    <section class="section greeting" aria-labelledby="greeting-title">
+    <section v-if="greeting.length" class="section greeting" aria-labelledby="greeting-title">
       <p class="eyebrow">INVITATION</p>
       <h2 id="greeting-title">소중한 분들을 초대합니다</h2>
       <p class="greeting-copy"><span v-for="line of greeting" :key="line">{{ line }}</span></p>
@@ -187,7 +188,7 @@ const mapQuery = encodeURIComponent(venue.address.replace(/\s*\(예시 주소\)$
         <button class="button" type="button" @click="openQr">QR 코드</button>
       </div>
       <p v-if="invitation.isSample" class="sample-note">확인용 미리보기입니다. 이름과 예식 정보는 예시입니다.</p>
-    </footer><p v-else class="section sample-note">확인용 미리보기입니다. 이름과 예식 정보는 예시입니다.</p>
+    </footer><p v-else-if="!preview" class="section sample-note">확인용 미리보기입니다. 이름과 예식 정보는 예시입니다.</p>
   </main>
 
   <p class="toast" role="status" :class="{ visible: status }">{{ status }}</p>

@@ -1,5 +1,19 @@
 import { createApp } from 'vue'
 import App from './App.vue'
+import { invitationFromDraft } from './invitations.js'
 import './style.css'
 
-createApp(App).mount('#app')
+const publishedPath = /^\/w\/([a-f0-9-]{36})\/?$/.exec(location.pathname)
+if (/^\/admin\/?$/.test(location.pathname)) {
+  import('./admin/Admin.vue').then(({ default: Admin }) => createApp(Admin).mount('#app'))
+} else if (publishedPath) {
+  fetch('/api/invitations/' + publishedPath[1]).then(async response => {
+    if (!response.ok) throw new Error(response.status === 404 ? '공개된 청첩장을 찾을 수 없습니다.' : '청첩장을 불러오지 못했습니다.')
+    const details = invitationFromDraft(await response.json(), file => '/api/media/' + file.id)
+    createApp(App, { details }).mount('#app')
+  }).catch(error => {
+    document.querySelector('#app').textContent = error instanceof TypeError ? '청첩장을 불러오지 못했습니다.' : error.message
+  })
+} else {
+  createApp(App).mount('#app')
+}

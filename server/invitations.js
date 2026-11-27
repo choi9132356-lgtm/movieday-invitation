@@ -1,0 +1,177 @@
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+
+const idPattern = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
+const draftPath = new RegExp(`^/api/admin/drafts/(${idPattern})$`)
+const publicPath = new RegExp(`^/api/invitations/(${idPattern})$`)
+const mediaPath = new RegExp(`^/api/(admin/)?media/(${idPattern})$`)
+const supportedTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'video/mp4'])
+const maxBody = 64 * 1024 * 1024
+const fields = { groom: 40, bride: 40, date: 10, time: 5, venue: 100, hall: 100, address: 200, greeting: 1000 }
+const hash = value => createHash('sha256').update(value).digest()
+
+function json(res, status, value) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+  res.end(JSON.stringify(value))
+}
+
+function validSchedule({ date, time }) {
+  return /^\d{4}-\d\d-\d\d$/.test(date) &&
+    !Number.isNaN(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date &&
+    /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)
+}
+
+export function invitationRoutes({ directory, password }) {
+  mkdirSync(directory, { recursive: true })
+  const db = new DatabaseSync(join(directory, 'invitations.sqlite'))
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    CREATE TABLE IF NOT EXISTS invitations (id TEXT PRIMARY KEY, draft TEXT NOT NULL, published TEXT, updated INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS media (id TEXT PRIMARY KEY, owner TEXT NOT NULL, type TEXT NOT NULL, contents BLOB NOT NULL);
+    CREATE INDEX IF NOT EXISTS media_owner ON media(owner);
+  `)
+  const secret = password && hash(`admin:${password}`)
+  const record = db.prepare('SELECT draft, published FROM invitations WHERE id = ?')
+  const list = db.prepare('SELECT draft, published IS NOT NULL AS published FROM invitations ORDER BY updated DESC')
+  const upsert = db.prepare(`INSERT INTO invitations VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE
+    SET draft = excluded.draft, published = excluded.published, updated = excluded.updated`)
+  const owned = db.prepare('SELECT id FROM media WHERE id = ? AND owner = ? AND type LIKE ?')
+  const insert = db.prepare('INSERT INTO media VALUES (?, ?, ?, ?)')
+  const mediaInfo = db.prepare('SELECT owner, type, length(contents) AS size FROM media WHERE id = ?')
+  const mediaBytes = db.prepare('SELECT substr(contents, ?, ?) AS bytes FROM media WHERE id = ?')
+  const mediaList = db.prepare('SELECT id FROM media WHERE owner = ?')
+  const remove = db.prepare('DELETE FROM media WHERE id = ?')
+
+  async function save(req, res, id) {
+    if (req.headers['sec-fetch-site'] === 'cross-site' ||
+      (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host)) {
+      return json(res, 403, { error: '같은 사이트에서만 저장할 수 있습니다.' })
+    }
+    const chunks = []
+    let length = 0
+    for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+      length += chunk.length
+      if (length > maxBody) {
+        req.resume()
+        return json(res, 413, { error: '한 번에 최대 64 MiB까지 저장할 수 있습니다.' })
+      }
+      chunks.push(chunk)
+    }
+    const form = await new Response(Buffer.concat(chunks), {
+      headers: { 'Content-Type': req.headers['content-type'] || '' },
+    }).formData()
+    const input = JSON.parse(form.get('details'))
+    const draft = { id, updatedAt: Date.now() }
+    for (const [field, limit] of Object.entries(fields)) {
+      if (typeof input[field] !== 'string' || input[field].length > limit) {
+        return json(res, 400, { error: '입력 항목을 확인해 주세요.' })
+      }
+      draft[field] = input[field].trim()
+    }
+    const publish = form.get('publish') === 'true'
+    if (publish && (!draft.groom || !draft.bride || !draft.venue || !draft.address || !validSchedule(draft))) {
+      return json(res, 400, { error: '공개하려면 이름, 예식 일시, 장소와 주소를 입력해 주세요.' })
+    }
+    const incoming = []
+    async function readMedia(entry, category) {
+      if (typeof entry === 'string') {
+        const { id: mediaId, name } = JSON.parse(entry)
+        if (!owned.get(mediaId, id, category + '/%') || typeof name !== 'string' || name.length > 255) throw new TypeError()
+        return { id: mediaId, name }
+      }
+      if (!supportedTypes.has(entry.type) || !entry.type.startsWith(category + '/') || !entry.size || entry.name.length > 255) {
+        throw new TypeError()
+      }
+      const media = { id: randomUUID(), name: entry.name }
+      incoming.push([media.id, id, entry.type, Buffer.from(await entry.arrayBuffer())])
+      return media
+    }
+
+    const photos = form.getAll('photos')
+    if (photos.length > 20) return json(res, 400, { error: '사진은 최대 20장까지 등록할 수 있습니다.' })
+    draft.photos = await Promise.all(photos.map(photo => readMedia(photo, 'image')))
+    const video = form.get('video')
+    draft.video = video ? await readMedia(video, 'video') : null
+    const serialized = JSON.stringify(draft)
+    const published = publish ? serialized : record.get(id)?.published ?? null
+    const keep = new Set([...mediaIds(draft), ...mediaIds(JSON.parse(published))])
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      for (const args of incoming) insert.run(...args)
+      upsert.run(id, serialized, published, draft.updatedAt)
+      for (const item of mediaList.all(id)) if (!keep.has(item.id)) remove.run(item.id)
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+    return json(res, 200, { ...draft, published: Boolean(published) })
+  }
+
+  return async (req, res, next) => {
+    const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname)
+    const admin = /^\/admin\/?$/.test(path) || path.startsWith('/api/admin/')
+    if (admin && !secret) {
+      if (path.startsWith('/api/admin/')) return json(res, 503, { error: '관리자 비밀번호 설정이 필요합니다.' })
+      return next()
+    }
+    if (admin) {
+      const header = req.headers.authorization || ''
+      if (!header.startsWith('Basic ') || !timingSafeEqual(hash(Buffer.from(header.slice(6), 'base64')), secret)) {
+        res.setHeader('WWW-Authenticate', 'Basic realm="Movieday", charset="UTF-8"')
+        return json(res, 401, { error: '관리자 로그인이 필요합니다.' })
+      }
+      res.setHeader('Cache-Control', 'no-store')
+    }
+    if (req.method === 'GET' && path === '/api/admin/drafts') {
+      return json(res, 200, list.all().map(row => ({ ...JSON.parse(row.draft), published: Boolean(row.published) })))
+    }
+    const draft = draftPath.exec(path)
+    if (req.method === 'PUT' && draft) {
+      try {
+        return await save(req, res, draft[1])
+      } catch (error) {
+        if (error instanceof TypeError || error instanceof SyntaxError) return json(res, 400, { error: '첨부 형식 또는 입력값을 확인해 주세요.' })
+        console.error(error)
+        return json(res, 500, { error: '저장할 수 없습니다.' })
+      }
+    }
+    const published = publicPath.exec(path)
+    if (req.method === 'GET' && published) {
+      const data = JSON.parse(record.get(published[1])?.published ?? null)
+      return json(res, data ? 200 : 404, data)
+    }
+    const media = mediaPath.exec(path)
+    if (media && ['HEAD', 'GET'].includes(req.method)) {
+      const [, privateMedia, id] = media
+      const item = mediaInfo.get(id)
+      const publicData = item && JSON.parse(record.get(item.owner)?.published ?? null)
+      if (!item || (!privateMedia && !mediaIds(publicData).includes(id))) return json(res, 404, null)
+      return sendRange(req, res, item.type, item.size, {
+        'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+      }, (start, end) => res.end(mediaBytes.get(start + 1, end - start + 1, id).bytes))
+    }
+    if (path.startsWith('/api/')) return json(res, 404, null)
+    next()
+  }
+}
+
+function mediaIds(data) {
+  return data ? [...data.photos.map(photo => photo.id), data.video?.id].filter(Boolean) : []
+}
+
+export function sendRange(req, res, type, size, headers, send) {
+  const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '')
+  const start = range ? range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2])) : 0
+  const end = range?.[1] && range[2] ? Math.min(size - 1, Number(range[2])) : size - 1
+  if (range && (start >= size || end < start)) {
+    res.writeHead(416, { 'Content-Range': `bytes */${size}` })
+    return res.end()
+  }
+  res.writeHead(range ? 206 : 200, { ...headers, 'Content-Type': type, 'Accept-Ranges': 'bytes',
+    'Content-Length': end - start + 1, ...(range && { 'Content-Range': `bytes ${start}-${end}/${size}` }) })
+  if (req.method === 'HEAD') return res.end()
+  send(start, end)
+}

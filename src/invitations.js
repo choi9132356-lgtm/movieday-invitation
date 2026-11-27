@@ -1,0 +1,11 @@
+export function invitationFromDraft(draft, mediaUrl) {
+  const { groom, bride, date, time, venue, hall, address, greeting, photos, video } = draft
+  return {
+    couple: { groom, bride }, date, time,
+    venue: { name: venue, hall, address },
+    greeting: greeting.split('\n').filter(line => line.trim()),
+    photos: photos.map((file, index) => ({ src: mediaUrl(file), alt: `웨딩 사진 ${index + 1}` })),
+    video: { src: video ? mediaUrl(video) : '', poster: '' },
+    accounts: [], isSample: false,
+  }
+}

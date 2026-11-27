@@ -1,0 +1,46 @@
+import { createReadStream } from 'node:fs'
+import { stat } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { extname, resolve, sep } from 'node:path'
+import { invitationRoutes, sendRange } from './invitations.js'
+
+const root = resolve('dist')
+const password = process.env.ADMIN_PASSWORD
+const route = invitationRoutes({ directory: process.env.DATA_DIR || '.invitation-data', password })
+const types = {
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.mp4': 'video/mp4',
+}
+
+async function staticPage(req, res) {
+  const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname)
+  const admin = /^\/admin\/?$/.test(path)
+  if (admin && !password) {
+    res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' })
+    return res.end('관리자 비밀번호 설정이 필요합니다.')
+  }
+  if (!['GET', 'HEAD'].includes(req.method)) {
+    res.writeHead(405)
+    return res.end()
+  }
+  const appPage = path === '/' || admin || /^\/w\/[a-f0-9-]{36}\/?$/.test(path)
+  const file = resolve(root, appPage ? 'index.html' : '.' + path)
+  const info = file.startsWith(root + sep) && await stat(file).catch(() => null)
+  if (!info?.isFile()) {
+    res.writeHead(404)
+    return res.end()
+  }
+  return sendRange(req, res, types[extname(file)] || 'application/octet-stream', info.size,
+    { 'X-Content-Type-Options': 'nosniff', 'Cache-Control': appPage ? 'no-store' : 'no-cache' },
+    (start, end) => createReadStream(file, { start, end }).on('error', () => res.destroy()).pipe(res))
+}
+
+createServer(async (req, res) => {
+  try {
+    await route(req, res, () => staticPage(req, res))
+  } catch (error) {
+    if (res.headersSent) return res.destroy()
+    res.writeHead(error instanceof URIError ? 400 : 500)
+    res.end()
+  }
+}).listen(Number(process.env.PORT || 8080), process.env.LISTEN_HOST || '0.0.0.0')

@@ -27,13 +27,20 @@ pnpm preview
 ## Railway 배포
 
 1. Railway에서 **새 프로젝트 → Deploy from GitHub repo**를 선택합니다. 이 저장소를 연결하고 검토용 브랜치 `feat/mobile-invitation-mvp`를 배포 소스로 지정합니다.
-2. 저장소 루트의 `Dockerfile`이 Vite 빌드를 실행하고 Caddy가 그 결과를 서비스합니다. Caddy가 Railway의 `PORT`에서 대기하므로 별도의 시작 명령은 필요 없습니다.
+2. 저장소 루트의 `Dockerfile`이 Vite 빌드를 실행하고 Node.js 서버가 Railway의 `PORT`에서 대기합니다. 별도의 시작 명령은 필요 없습니다.
 3. 서비스의 **Settings → Networking → Public Networking → Generate Domain**으로 Railway 주소를 만듭니다. 기존 홈페이지 연결이나 DNS 변경 없이 사용할 수 있습니다.
 4. 생성한 HTTPS 주소에서 모바일 화면, 지도, 복사, 공유 및 QR을 확인하세요. MP4를 등록했다면 재생과 탐색도 확인하세요.
 
 [Railway Dockerfile 안내](https://docs.railway.com/builds/dockerfiles) · [Railway 도메인 안내](https://docs.railway.com/networking/domains/working-with-domains)
 
-DB와 관리자 화면은 후속 작업입니다.
+## 관리자와 고객별 청첩장
+
+- Railway 서비스에 영구 볼륨을 `/data`로 마운트하고, 서비스 변수 `ADMIN_PASSWORD`에 관리자 비밀번호를 설정합니다. 단일 서비스 인스턴스에서 SQLite가 예식 정보와 사진·영상을 볼륨에 저장합니다.
+- HTTPS 주소의 `/admin`에서 사용자 이름 `admin`과 설정한 비밀번호로 로그인합니다. 비밀번호는 저장소에 커밋하지 않습니다.
+- 초안을 저장한 뒤 **공개하기**를 누르면 `/w/<고객별 ID>` 링크가 발급됩니다. 공개 후에도 초안 저장은 공개 페이지에 반영되지 않으며 **공개 내용 업데이트**를 누르면 같은 링크에 반영됩니다.
+- 기존 브라우저 초안은 같은 브라우저와 같은 주소에서 관리자 화면을 열었을 때 목록에 나타납니다. 해당 초안을 선택해 저장하면 서버로 옮길 수 있습니다.
+- 로컬 개발은 Node.js 24에서 `ADMIN_PASSWORD`를 설정하고 `pnpm dev`를 실행합니다. 변수 없이 실행하면 브라우저 초안 기능으로 동작합니다. 로컬 SQLite 기본 경로는 `.invitation-data/`입니다.
+- 사진은 최대 20장이고, 한 번에 올리는 데이터는 최대 64 MiB입니다.
 
 ## 예시 사진
 

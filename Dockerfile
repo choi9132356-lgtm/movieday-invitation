@@ -7,6 +7,10 @@ COPY . .
 ARG VITE_INVITATION_DETAILS
 RUN pnpm build
 
-FROM caddy:2-alpine
-COPY Caddyfile /etc/caddy/Caddyfile
-COPY --from=build /app/dist /srv
+FROM node:24-alpine
+WORKDIR /app
+COPY --from=build /app/dist ./dist
+COPY package.json ./
+COPY server ./server
+ENV DATA_DIR=/data
+CMD ["node", "server/index.js"]
