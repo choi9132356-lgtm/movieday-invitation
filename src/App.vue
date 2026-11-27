@@ -1,9 +1,13 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import QRCode from 'qrcode'
-import invitation from './data/invitation.json'
+import defaultInvitation from './data/invitation.json'
 import { calendarDays, daysUntil, weddingTime } from './wedding-date.js'
 
+const invitation = {
+  ...defaultInvitation,
+  ...JSON.parse(import.meta.env.VITE_INVITATION_DETAILS || '{}'),
+}
 const { couple, date, time, greeting, venue, video, photos, accounts } = invitation
 const calendar = calendarDays(date)
 const dateLabel = weddingTime(date, time)
