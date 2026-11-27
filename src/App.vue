@@ -12,6 +12,7 @@ const now = ref(new Date())
 const dayCount = computed(() => daysUntil(date, now.value))
 const countdown = computed(() => dayCount.value === 0 ? 'D-DAY' : dayCount.value > 0 ? 'D−' + dayCount.value : 'D+' + Math.abs(dayCount.value))
 const title = couple.groom + ' · ' + couple.bride + '의 결혼식'
+const inviteIsOnline = /^https?:$/.test(window.location.protocol)
 const shareUrl = new URL(window.location.pathname, window.location.origin).href
 const videoFailed = ref(false)
 const status = ref('')
@@ -175,14 +176,14 @@ const mapQuery = encodeURIComponent(venue.address.replace(/\s*\(예시 주소\)$
       </div>
     </section>
 
-    <footer class="section share">
+    <footer class="section share" v-if="inviteIsOnline">
       <h2>청첩장 공유</h2>
       <div class="actions">
         <button class="button gold" type="button" @click="share">링크 공유</button>
         <button class="button" type="button" @click="openQr">QR 코드</button>
       </div>
-      <p v-if="invitation.isSample" class="sample-note">가상 커플의 예시 청첩장입니다.</p>
-    </footer>
+      <p v-if="invitation.isSample" class="sample-note">확인용 미리보기입니다. 이름과 예식 정보는 예시입니다.</p>
+    </footer><p v-else class="section sample-note">확인용 미리보기입니다. 이름과 예식 정보는 예시입니다.</p>
   </main>
 
   <p class="toast" role="status" :class="{ visible: status }">{{ status }}</p>

@@ -16,36 +16,63 @@
     "address": "서울특별시 중구 세종대로 110 (예시 주소)"
   },
   "video": {
-    "src": "",
-    "poster": "/media/ceremony.webp"
+    "src": "/wedding-preview/invitation.mp4",
+    "poster": ""
   },
   "photos": [
     {
-      "src": "/media/couple.webp",
-      "alt": "바닷가에서 함께 선 웨딩 커플"
+      "alt": "창가에서 꽃 장식 베일을 쓴 신부",
+      "src": "/wedding-preview/photo-01.jpg"
     },
     {
-      "src": "/media/ceremony.webp",
-      "alt": "야외 예식에서 미소 짓는 웨딩 커플"
+      "alt": "푸른 하늘 아래 마주 선 두 사람",
+      "src": "/wedding-preview/photo-02.jpg"
     },
     {
-      "src": "/media/detail.webp",
-      "alt": "꽃다발과 웨딩 링"
+      "alt": "꽃잎 사이에서 입 맞추는 두 사람",
+      "src": "/wedding-preview/photo-03.jpg"
+    },
+    {
+      "alt": "풍선 사이에서 손을 잡은 두 사람",
+      "src": "/wedding-preview/photo-04.jpg"
+    },
+    {
+      "alt": "나란히 앉아 서로 바라보는 두 사람",
+      "src": "/wedding-preview/photo-05.jpg"
+    },
+    {
+      "alt": "나무 문 앞에서 베일을 쓴 두 사람",
+      "src": "/wedding-preview/photo-06.jpg"
+    },
+    {
+      "alt": "햇살이 드는 정원에 앉은 두 사람",
+      "src": "/wedding-preview/photo-07.jpg"
+    },
+    {
+      "alt": "도시를 배경으로 한 신랑의 흑백 사진",
+      "src": "/wedding-preview/photo-08.jpg"
+    },
+    {
+      "alt": "의자에 앉은 신랑의 흑백 사진",
+      "src": "/wedding-preview/photo-09.jpg"
+    },
+    {
+      "alt": "나무 문 앞에 나란히 선 두 사람",
+      "src": "/wedding-preview/photo-10.jpg"
+    },
+    {
+      "alt": "푸른 커튼 앞에 앉은 신부",
+      "src": "/wedding-preview/photo-11.jpg"
+    },
+    {
+      "alt": "꽃 한 송이를 든 신부",
+      "src": "/wedding-preview/photo-12.jpg"
+    },
+    {
+      "alt": "서로 바라보며 웃는 두 사람의 흑백 사진",
+      "src": "/wedding-preview/photo-13.jpg"
     }
   ],
-  "accounts": [
-    {
-      "side": "신랑 측",
-      "bank": "예시은행",
-      "holder": "이도윤",
-      "number": "000-0000-0000"
-    },
-    {
-      "side": "신부 측",
-      "bank": "예시은행",
-      "holder": "한서윤",
-      "number": "000-0000-0001"
-    }
-  ],
+  "accounts": [],
   "isSample": true
 }
