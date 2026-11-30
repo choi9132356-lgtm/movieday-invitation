@@ -22,44 +22,6 @@ const loading = ref(true)
 const serverReady = ref(false)
 const publicLink = ref('')
 const managerLink = ref('')
-const homeAccounts = ref(emptyAccounts())
-const homeAccountStatus = ref('')
-const loadingHomeAccounts = ref(false)
-const homeAccountsReady = ref(false)
-
-async function loadHomeAccounts() {
-  if (loadingHomeAccounts.value) return
-  loadingHomeAccounts.value = true
-  try {
-    const response = await fetch('/api/admin/home-accounts')
-    if (!response.ok) throw new Error()
-    homeAccounts.value = await response.json() ?? emptyAccounts()
-    homeAccountsReady.value = true
-    homeAccountStatus.value = ''
-  } catch {
-    homeAccountStatus.value = '계좌를 불러오지 못했습니다.'
-  } finally {
-    loadingHomeAccounts.value = false
-  }
-}
-
-async function saveHomeAccounts() {
-  loadingHomeAccounts.value = true
-  try {
-    const response = await fetch('/api/admin/home-accounts', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(homeAccounts.value),
-    })
-    if (!response.ok) throw new Error()
-    homeAccounts.value = await response.json()
-    homeAccountStatus.value = '기본 청첩장의 계좌를 업데이트했습니다.'
-  } catch {
-    homeAccountStatus.value = '계좌를 저장하지 못했습니다.'
-  } finally {
-    loadingHomeAccounts.value = false
-  }
-}
 const urls = []
 
 onMounted(async () => {
@@ -248,23 +210,6 @@ async function showPreview() {
           </div>
 
         </form>
-        <details v-if="serverReady" @toggle="$event.target.open && !homeAccountsReady && loadHomeAccounts()">
-          <summary>기본 청첩장 계좌 설정</summary>
-          <form v-if="homeAccountsReady" @submit.prevent="saveHomeAccounts">
-            <fieldset v-for="{ key, label } in accountSides" :key="key" :disabled="loadingHomeAccounts">
-              <legend>{{ label }} 계좌</legend>
-              <div class="admin-grid">
-                <label>은행<input v-model.trim="homeAccounts[key].bank" maxlength="40"></label>
-                <label>예금주<input v-model.trim="homeAccounts[key].holder" maxlength="40"></label>
-                <label class="admin-wide">계좌번호<input v-model.trim="homeAccounts[key].number" maxlength="60"></label>
-              </div>
-            </fieldset>
-            <button type="submit" class="admin-primary" :disabled="loadingHomeAccounts">기본 청첩장 계좌 저장</button>
-            <p class="admin-note">저장하면 기본 청첩장에 공개됩니다. 계좌번호를 비워 두면 해당 계좌를 숨깁니다.</p>
-          </form>
-          <button v-else type="button" :disabled="loadingHomeAccounts" @click="loadHomeAccounts">계좌 설정 불러오기</button>
-          <p v-if="homeAccountStatus" class="admin-note" role="status">{{ homeAccountStatus }}</p>
-        </details>
         <section v-if="publicLink" class="admin-share" aria-labelledby="admin-share-title">
           <h2 id="admin-share-title">청첩장 링크</h2>
           <div class="admin-share-row">
