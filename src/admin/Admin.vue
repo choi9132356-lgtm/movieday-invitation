@@ -1,5 +1,5 @@
 <script setup>
-import { nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import Invitation from '../App.vue'
 import { accountSides, emptyAccounts } from '../accounts.js'
 import { invitationFromDraft } from '../invitations.js'
@@ -12,6 +12,11 @@ function emptyDraft() {
 }
 
 const draft = ref(emptyDraft())
+const bytesPerMiB = 1024 * 1024
+const uploadLimitMiB = 64
+const attachmentBytes = computed(() => [...draft.value.photos, draft.value.video]
+  .reduce((total, file) => total + (file instanceof File ? file.size : 0), 0))
+const attachmentSize = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 })
 const drafts = shallowRef([])
 const preview = shallowRef(null)
 const dialog = ref()
@@ -93,6 +98,10 @@ async function copyLink(link, label) {
 async function save(publish = false) {
   if (saving.value || loading.value) return
   if (publish && !form.value.reportValidity()) return
+  if (serverReady.value && attachmentBytes.value >= uploadLimitMiB * bytesPerMiB) {
+    saveStatus.value = '새로 첨부한 파일이 너무 큽니다. 사진과 영상의 합계를 64 MiB 미만으로 줄여 주세요.'
+    return
+  }
   saving.value = true
   saveStatus.value = publish ? '공개 내용 저장 중…' : '초안 저장 중…'
   try {
@@ -193,6 +202,9 @@ async function showPreview() {
           </fieldset>
           <fieldset :disabled="saving || loading">
             <legend>사진과 영상</legend>
+            <p v-if="serverReady && attachmentBytes > 0" class="admin-note">
+              새로 첨부한 파일 {{ attachmentSize.format(attachmentBytes / bytesPerMiB) }} MiB · 저장 요청 한도 {{ uploadLimitMiB }} MiB
+            </p>
             <div class="admin-grid">
               <div>
                 <label>웨딩 사진<input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" multiple @change="addMedia($event, 'photos')"></label>

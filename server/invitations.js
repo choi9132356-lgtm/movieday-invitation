@@ -72,7 +72,12 @@ export function invitationRoutes({ directory, password }) {
       }
       draft[field] = input[field].trim()
     }
-    draft.accounts = validatedAccounts(input.accounts)
+    try {
+      draft.accounts = validatedAccounts(input.accounts)
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error
+      return json(res, 400, { error: '신랑 측·신부 측 계좌를 확인해 주세요. 은행과 예금주는 40자, 계좌번호는 60자까지 입력할 수 있습니다.' })
+    }
     const publish = form.get('publish') === 'true'
     if (publish && (!draft.groom || !draft.bride || !draft.venue || !draft.address || !validSchedule(draft))) {
       return json(res, 400, { error: '공개하려면 이름, 예식 일시, 장소와 주소를 입력해 주세요.' })
@@ -94,9 +99,19 @@ export function invitationRoutes({ directory, password }) {
 
     const photos = form.getAll('photos')
     if (photos.length > 20) return json(res, 400, { error: '사진은 최대 20장까지 등록할 수 있습니다.' })
-    draft.photos = await Promise.all(photos.map(photo => readMedia(photo, 'image')))
+    try {
+      draft.photos = await Promise.all(photos.map(photo => readMedia(photo, 'image')))
+    } catch (error) {
+      if (!(error instanceof TypeError || error instanceof SyntaxError)) throw error
+      return json(res, 400, { error: '웨딩 사진을 저장할 수 없습니다. JPEG, PNG, WebP, GIF 또는 AVIF 파일인지 확인하고 다시 첨부해 주세요.' })
+    }
     const video = form.get('video')
-    draft.video = video ? await readMedia(video, 'video') : null
+    try {
+      draft.video = video ? await readMedia(video, 'video') : null
+    } catch (error) {
+      if (!(error instanceof TypeError || error instanceof SyntaxError)) throw error
+      return json(res, 400, { error: '초대 영상을 저장할 수 없습니다. 비어 있지 않은 MP4 파일을 다시 첨부해 주세요.' })
+    }
     const serialized = JSON.stringify(draft)
     const published = publish ? serialized : record.get(id)?.published ?? null
     const keep = new Set([...mediaIds(draft), ...mediaIds(JSON.parse(published))])
