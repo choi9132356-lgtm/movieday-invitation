@@ -109,7 +109,7 @@ async function getManagerLink(id) {
     if (!response.ok) throw new Error()
     const { key } = await response.json()
     if (draft.value.id !== selectedId) return
-    const url = new URL(id === 'home' ? '/' : '/w/' + id, location.origin)
+    const url = new URL(linkFor(id))
     url.hash = 'manage=' + key
     managerLink.value = url.href
   } catch {
@@ -117,10 +117,10 @@ async function getManagerLink(id) {
   }
 }
 
-async function copyLink() {
+async function copyLink(link, label) {
   try {
-    await navigator.clipboard.writeText(publicLink.value)
-    message.value = '공개 링크를 복사했습니다.'
+    await navigator.clipboard.writeText(link)
+    message.value = label + '를 복사했습니다.'
   } catch {
     message.value = '링크를 길게 누르거나 선택해서 복사해 주세요.'
   }
@@ -246,10 +246,7 @@ async function showPreview() {
             <button type="submit" formnovalidate :disabled="saving || loading">{{ saving ? '저장 중' : '초안 저장' }}</button>
             <button v-if="serverReady" type="button" class="admin-primary" :disabled="saving" @click="save(true)">{{ draft.published ? '공개 내용 업데이트' : '공개하기' }}</button>
           </div>
-          <p v-if="message" class="admin-note" role="status">{{ message }}</p>
-          <p v-if="publicLink" class="admin-note"><a :href="publicLink" target="_blank" rel="noopener">{{ publicLink }}</a>
-            <button type="button" @click="copyLink">링크 복사</button>
-          </p>
+
         </form>
         <details v-if="serverReady" @toggle="$event.target.open && !homeAccountsReady && loadHomeAccounts()">
           <summary>기본 청첩장 계좌 설정</summary>
@@ -268,15 +265,32 @@ async function showPreview() {
           <button v-else type="button" :disabled="loadingHomeAccounts" @click="loadHomeAccounts">계좌 설정 불러오기</button>
           <p v-if="homeAccountStatus" class="admin-note" role="status">{{ homeAccountStatus }}</p>
         </details>
-        <div v-if="serverReady" class="admin-actions">
-          <button v-if="publicLink" type="button" @click="getManagerLink(draft.id)">이 청첩장 댓글 관리 링크 보기</button>
-          <button type="button" @click="getManagerLink('home')">기본 청첩장 댓글 관리 링크 보기</button>
-        </div>
-        <p v-if="managerLink" class="admin-note">
-          신랑·신부에게만 전달하세요. 링크를 가진 사람은 댓글을 삭제할 수 있습니다.
-          <input :value="managerLink" aria-label="댓글 관리 링크" readonly @focus="$event.target.select()">
-          <a :href="managerLink" target="_blank" rel="noopener noreferrer">댓글 관리 열기</a>
-        </p>
+        <section v-if="publicLink" class="admin-share" aria-labelledby="admin-share-title">
+          <h2 id="admin-share-title">청첩장 링크</h2>
+          <div class="admin-share-row">
+            <label>하객에게 보낼 링크
+              <input :value="publicLink" readonly @focus="$event.target.select()">
+            </label>
+            <div class="admin-actions">
+              <a :href="publicLink" target="_blank" rel="noopener noreferrer">하객용 청첩장 열기</a>
+              <button type="button" @click="copyLink(publicLink, '하객용 링크')">하객용 링크 복사</button>
+            </div>
+          </div>
+          <div class="admin-share-row">
+            <button v-if="!managerLink" type="button" @click="getManagerLink(draft.id)">신랑·신부용 댓글 관리 링크 보기</button>
+            <template v-else>
+              <label>신랑·신부용 댓글 관리 링크
+                <input :value="managerLink" readonly @focus="$event.target.select()">
+              </label>
+              <div class="admin-actions">
+                <a :href="managerLink" target="_blank" rel="noopener noreferrer">댓글 관리 열기</a>
+                <button type="button" @click="copyLink(managerLink, '댓글 관리 링크')">관리 링크 복사</button>
+              </div>
+            </template>
+            <p class="admin-note">댓글을 삭제할 수 있는 링크이므로 신랑·신부에게만 전달하세요.</p>
+          </div>
+        </section>
+        <p v-if="message" class="admin-note" role="status">{{ message }}</p>
       </main>
     </div>
   </div>

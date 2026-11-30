@@ -46,3 +46,10 @@ dialog.admin-preview { width: min(100% - 1.5rem, 30rem); max-height: 90dvh; max-
 @media (max-width: 680px) {
   .admin-layout, .admin-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.admin-share { display: grid; gap: 1rem; margin-top: 1.25rem; }
+.admin-share h2 { margin: 0; font-size: 1.15rem; }
+.admin-share-row { display: grid; gap: .5rem; min-width: 0; }
+.admin-share-row .admin-actions { align-items: center; justify-content: flex-start; }
+.admin-share-row > button { justify-self: start; }
+.admin-share-row .admin-note { margin: 0; }
