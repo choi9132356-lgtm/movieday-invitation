@@ -2,6 +2,7 @@ import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { guestbookRoutes, validatedAccounts } from './guestbook.js'
 
 const idPattern = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
 const draftPath = new RegExp(`^/api/admin/drafts/(${idPattern})$`)
@@ -34,6 +35,7 @@ export function invitationRoutes({ directory, password }) {
   `)
   const secret = password && hash(`admin:${password}`)
   const record = db.prepare('SELECT draft, published FROM invitations WHERE id = ?')
+  const guestbook = guestbookRoutes(db, record, idPattern, json)
   const list = db.prepare('SELECT draft, published IS NOT NULL AS published FROM invitations ORDER BY updated DESC')
   const upsert = db.prepare(`INSERT INTO invitations VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE
     SET draft = excluded.draft, published = excluded.published, updated = excluded.updated`)
@@ -70,6 +72,7 @@ export function invitationRoutes({ directory, password }) {
       }
       draft[field] = input[field].trim()
     }
+    draft.accounts = validatedAccounts(input.accounts)
     const publish = form.get('publish') === 'true'
     if (publish && (!draft.groom || !draft.bride || !draft.venue || !draft.address || !validSchedule(draft))) {
       return json(res, 400, { error: '공개하려면 이름, 예식 일시, 장소와 주소를 입력해 주세요.' })
@@ -128,6 +131,8 @@ export function invitationRoutes({ directory, password }) {
     if (req.method === 'GET' && path === '/api/admin/drafts') {
       return json(res, 200, list.all().map(row => ({ ...JSON.parse(row.draft), published: Boolean(row.published) })))
     }
+    const guestbookResponse = guestbook(req, res, path)
+    if (guestbookResponse) return guestbookResponse
     const draft = draftPath.exec(path)
     if (req.method === 'PUT' && draft) {
       try {

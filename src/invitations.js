@@ -1,3 +1,5 @@
+import { accountList } from './accounts.js'
+
 export function invitationFromDraft(draft, mediaUrl) {
   const { groom, bride, date, time, venue, hall, address, greeting, photos, video } = draft
   return {
@@ -6,6 +8,7 @@ export function invitationFromDraft(draft, mediaUrl) {
     greeting: greeting.split('\n').filter(line => line.trim()),
     photos: photos.map((file, index) => ({ src: mediaUrl(file), alt: `웨딩 사진 ${index + 1}` })),
     video: { src: video ? mediaUrl(video) : '', poster: '' },
-    accounts: [], isSample: false,
+    accounts: accountList(draft.accounts),
+    isSample: false,
   }
 }

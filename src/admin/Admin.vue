@@ -1,13 +1,14 @@
 <script setup>
 import { nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import Invitation from '../App.vue'
+import { accountSides, emptyAccounts } from '../accounts.js'
 import { invitationFromDraft } from '../invitations.js'
 import { readDrafts, saveDraft } from './drafts.js'
 import './admin.css'
 
 function emptyDraft() {
   return { id: crypto.randomUUID(), groom: '', bride: '', date: '', time: '', venue: '',
-    hall: '', address: '', greeting: '', photos: [], video: null }
+    hall: '', address: '', greeting: '', accounts: emptyAccounts(), photos: [], video: null }
 }
 
 const draft = ref(emptyDraft())
@@ -20,6 +21,45 @@ const saving = ref(false)
 const loading = ref(true)
 const serverReady = ref(false)
 const publicLink = ref('')
+const managerLink = ref('')
+const homeAccounts = ref(emptyAccounts())
+const homeAccountStatus = ref('')
+const loadingHomeAccounts = ref(false)
+const homeAccountsReady = ref(false)
+
+async function loadHomeAccounts() {
+  if (loadingHomeAccounts.value) return
+  loadingHomeAccounts.value = true
+  try {
+    const response = await fetch('/api/admin/home-accounts')
+    if (!response.ok) throw new Error()
+    homeAccounts.value = await response.json() ?? emptyAccounts()
+    homeAccountsReady.value = true
+    homeAccountStatus.value = ''
+  } catch {
+    homeAccountStatus.value = '계좌를 불러오지 못했습니다.'
+  } finally {
+    loadingHomeAccounts.value = false
+  }
+}
+
+async function saveHomeAccounts() {
+  loadingHomeAccounts.value = true
+  try {
+    const response = await fetch('/api/admin/home-accounts', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(homeAccounts.value),
+    })
+    if (!response.ok) throw new Error()
+    homeAccounts.value = await response.json()
+    homeAccountStatus.value = '기본 청첩장의 계좌를 업데이트했습니다.'
+  } catch {
+    homeAccountStatus.value = '계좌를 저장하지 못했습니다.'
+  } finally {
+    loadingHomeAccounts.value = false
+  }
+}
 const urls = []
 
 onMounted(async () => {
@@ -43,7 +83,10 @@ onMounted(async () => {
 onUnmounted(clearPreview)
 
 function openDraft(record = emptyDraft()) {
-  draft.value = { ...record, photos: [...record.photos] }
+  const accounts = emptyAccounts()
+  for (const { key } of accountSides) Object.assign(accounts[key], record.accounts?.[key])
+  draft.value = { ...record, accounts, photos: [...record.photos] }
+  managerLink.value = ''
   message.value = ''
   publicLink.value = record.published ? linkFor(record.id) : ''
 }
@@ -57,6 +100,21 @@ function addMedia(event, type) {
 
 function linkFor(id) {
   return new URL('/w/' + id, location.origin).href
+}
+
+async function getManagerLink(id) {
+  const selectedId = draft.value.id
+  try {
+    const response = await fetch('/api/admin/comment-access/' + id)
+    if (!response.ok) throw new Error()
+    const { key } = await response.json()
+    if (draft.value.id !== selectedId) return
+    const url = new URL(id === 'home' ? '/' : '/w/' + id, location.origin)
+    url.hash = 'manage=' + key
+    managerLink.value = url.href
+  } catch {
+    if (draft.value.id === selectedId) message.value = '댓글 관리 링크를 불러오지 못했습니다.'
+  }
 }
 
 async function copyLink() {
@@ -153,6 +211,14 @@ async function showPreview() {
               <label class="admin-wide">초대 문구<textarea v-model.trim="draft.greeting" rows="4" maxlength="1000"></textarea></label>
             </div>
           </fieldset>
+          <fieldset v-for="{ key, label } in accountSides" :key="key" :disabled="saving || loading">
+            <legend>{{ label }} 계좌</legend>
+            <div class="admin-grid">
+              <label>은행<input v-model.trim="draft.accounts[key].bank" maxlength="40"></label>
+              <label>예금주<input v-model.trim="draft.accounts[key].holder" maxlength="40"></label>
+              <label class="admin-wide">계좌번호<input v-model.trim="draft.accounts[key].number" maxlength="60"></label>
+            </div>
+          </fieldset>
           <fieldset :disabled="saving || loading">
             <legend>사진과 영상</legend>
             <div class="admin-grid">
@@ -185,6 +251,32 @@ async function showPreview() {
             <button type="button" @click="copyLink">링크 복사</button>
           </p>
         </form>
+        <details v-if="serverReady" @toggle="$event.target.open && !homeAccountsReady && loadHomeAccounts()">
+          <summary>기본 청첩장 계좌 설정</summary>
+          <form v-if="homeAccountsReady" @submit.prevent="saveHomeAccounts">
+            <fieldset v-for="{ key, label } in accountSides" :key="key" :disabled="loadingHomeAccounts">
+              <legend>{{ label }} 계좌</legend>
+              <div class="admin-grid">
+                <label>은행<input v-model.trim="homeAccounts[key].bank" maxlength="40"></label>
+                <label>예금주<input v-model.trim="homeAccounts[key].holder" maxlength="40"></label>
+                <label class="admin-wide">계좌번호<input v-model.trim="homeAccounts[key].number" maxlength="60"></label>
+              </div>
+            </fieldset>
+            <button type="submit" class="admin-primary" :disabled="loadingHomeAccounts">기본 청첩장 계좌 저장</button>
+            <p class="admin-note">저장하면 기본 청첩장에 공개됩니다. 계좌번호를 비워 두면 해당 계좌를 숨깁니다.</p>
+          </form>
+          <button v-else type="button" :disabled="loadingHomeAccounts" @click="loadHomeAccounts">계좌 설정 불러오기</button>
+          <p v-if="homeAccountStatus" class="admin-note" role="status">{{ homeAccountStatus }}</p>
+        </details>
+        <div v-if="serverReady" class="admin-actions">
+          <button v-if="publicLink" type="button" @click="getManagerLink(draft.id)">이 청첩장 댓글 관리 링크 보기</button>
+          <button type="button" @click="getManagerLink('home')">기본 청첩장 댓글 관리 링크 보기</button>
+        </div>
+        <p v-if="managerLink" class="admin-note">
+          신랑·신부에게만 전달하세요. 링크를 가진 사람은 댓글을 삭제할 수 있습니다.
+          <input :value="managerLink" aria-label="댓글 관리 링크" readonly @focus="$event.target.select()">
+          <a :href="managerLink" target="_blank" rel="noopener noreferrer">댓글 관리 열기</a>
+        </p>
       </main>
     </div>
   </div>

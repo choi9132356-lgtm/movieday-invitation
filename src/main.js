@@ -10,10 +10,11 @@ if (/^\/admin\/?$/.test(location.pathname)) {
   fetch('/api/invitations/' + publishedPath[1]).then(async response => {
     if (!response.ok) throw new Error(response.status === 404 ? '공개된 청첩장을 찾을 수 없습니다.' : '청첩장을 불러오지 못했습니다.')
     const details = invitationFromDraft(await response.json(), file => '/api/media/' + file.id)
-    createApp(App, { details }).mount('#app')
+    createApp(App, { details, invitationId: publishedPath[1] }).mount('#app')
   }).catch(error => {
     document.querySelector('#app').textContent = error instanceof TypeError ? '청첩장을 불러오지 못했습니다.' : error.message
   })
 } else {
-  createApp(App).mount('#app')
+  fetch('/api/home-accounts').then(response => response.ok ? response.json() : null)
+    .catch(() => null).then(homeAccounts => createApp(App, { invitationId: 'home', homeAccounts }).mount('#app'))
 }

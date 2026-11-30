@@ -1,15 +1,18 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import QRCode from 'qrcode'
+import Guestbook from './Guestbook.vue'
+import { accountList } from './accounts.js'
 import defaultInvitation from './data/invitation.json'
 import { calendarDays, daysUntil, weddingTime } from './wedding-date.js'
 
-const props = defineProps({ details: Object, preview: Boolean })
+const props = defineProps({ details: Object, preview: Boolean, invitationId: String, homeAccounts: Object })
 const invitation = props.details ?? {
   ...defaultInvitation,
   ...JSON.parse(import.meta.env.VITE_INVITATION_DETAILS || '{}'),
 }
-const { couple, date, time, greeting, venue, video, photos, accounts } = invitation
+const { couple, date, time, greeting, venue, video, photos } = invitation
+const accounts = computed(() => props.homeAccounts ? accountList(props.homeAccounts) : invitation.accounts || [])
 const calendar = calendarDays(date)
 const dateLabel = weddingTime(date, time)
 const weekdays = ['일', '월', '화', '수', '목', '금', '토']
@@ -173,13 +176,15 @@ const mapQuery = encodeURIComponent(venue.address.replace(/\s*\(예시 주소\)$
       <p class="eyebrow">WITH LOVE</p>
       <h2 id="accounts-title">마음 전하실 곳</h2>
       <div class="accounts">
-        <details v-for="account in accounts" :key="account.number">
+        <details v-for="account in accounts" :key="account.side + account.number">
           <summary>{{ account.side }} 계좌</summary>
-          <p>{{ account.bank }} {{ account.number }}<br>예금주 {{ account.holder }}</p>
+          <p>{{ account.bank }} {{ account.number }}<template v-if="account.holder"><br>예금주 {{ account.holder }}</template></p>
           <button class="button" type="button" @click="copy(account.number, '계좌번호')">계좌번호 복사</button>
         </details>
       </div>
     </section>
+
+    <Guestbook v-if="invitationId" :invitation-id="invitationId" />
 
     <footer class="section share" v-if="inviteIsOnline">
       <h2>청첩장 공유</h2>
