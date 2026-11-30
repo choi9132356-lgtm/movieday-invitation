@@ -14,11 +14,19 @@ export async function readDrafts() {
   })
 }
 
-export async function saveDraft(draft) {
+export function saveDraft(draft) {
+  return updateDrafts(store => store.put(draft))
+}
+
+export function deleteLocalDraft(id) {
+  return updateDrafts(store => store.delete(id))
+}
+
+async function updateDrafts(update) {
   const db = await database
   return new Promise((resolve, reject) => {
     const transaction = db.transaction('drafts', 'readwrite')
-    transaction.objectStore('drafts').put(draft)
+    update(transaction.objectStore('drafts'))
     transaction.oncomplete = () => resolve()
     transaction.onabort = () => reject(transaction.error)
   })

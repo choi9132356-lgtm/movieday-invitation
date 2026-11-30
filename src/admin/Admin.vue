@@ -4,7 +4,7 @@ import Invitation from '../App.vue'
 import { bytesPerMiB, uploadLimitMiB } from '../upload-limit.js'
 import { accountSides, emptyAccounts } from '../accounts.js'
 import { invitationFromDraft } from '../invitations.js'
-import { readDrafts, saveDraft } from './drafts.js'
+import { deleteLocalDraft, readDrafts, saveDraft } from './drafts.js'
 import './admin.css'
 
 function emptyDraft() {
@@ -23,6 +23,10 @@ const form = ref()
 const message = ref('')
 const saveStatus = ref('')
 const saving = ref(false)
+const deleting = ref(false)
+const busy = computed(() => saving.value || deleting.value)
+const savedDraft = computed(() => drafts.value.find(item => item.id === draft.value.id))
+const localDraftIds = new Set()
 const loading = ref(true)
 const serverReady = ref(false)
 const publicLink = ref('')
@@ -39,6 +43,7 @@ onMounted(async () => {
     const serverDrafts = response.ok ? await response.json() : []
     serverReady.value = response.ok
     const localDrafts = await readDrafts().catch(() => [])
+    for (const item of localDrafts) localDraftIds.add(item.id)
     drafts.value = [...serverDrafts, ...localDrafts.filter(item => !serverDrafts.some(remote => remote.id === item.id))]
     if (drafts.value.length) openDraft(drafts.value[0])
   } catch {
@@ -95,7 +100,7 @@ async function copyLink(link, label) {
 }
 
 async function save(publish = false) {
-  if (saving.value || loading.value) return
+  if (busy.value || loading.value) return
   if (publish && !form.value.reportValidity()) return
   if (serverReady.value && attachmentBytes.value >= uploadLimitMiB * bytesPerMiB) {
     saveStatus.value = '새로 첨부한 파일이 너무 큽니다. 사진과 영상의 합계를 ' + uploadLimitMiB + ' MiB 미만으로 줄여 주세요.'
@@ -126,6 +131,7 @@ async function save(publish = false) {
     } else {
       if (!import.meta.env.DEV) throw new Error('서버에 연결한 뒤 다시 시도해 주세요.')
       await saveDraft(record)
+      localDraftIds.add(record.id)
     }
     drafts.value = [record, ...drafts.value.filter(item => item.id !== record.id)]
     openDraft(record)
@@ -134,6 +140,36 @@ async function save(publish = false) {
     saveStatus.value = error instanceof TypeError ? '저장하지 못했습니다. 연결 상태를 확인해 주세요.' : error.message
   } finally {
     saving.value = false
+  }
+}
+
+async function deleteSelectedDraft() {
+  const selected = savedDraft.value
+  if (!selected || busy.value || loading.value) return
+  const name = [selected.groom, selected.bride].filter(Boolean).join(' · ') || '제목 없는 초안'
+  const details = selected.published
+    ? '공개 링크가 닫히고 사진, 영상, 댓글도 삭제됩니다.'
+    : '저장한 초안과 첨부 파일이 삭제됩니다.'
+  if (!window.confirm(name + ' 청첩장을 삭제할까요?\n\n' + details + ' 삭제한 내용은 복구할 수 없습니다.')) return
+  deleting.value = true
+  saveStatus.value = '청첩장 삭제 중…'
+  try {
+    if (serverReady.value) {
+      const response = await fetch('/api/admin/drafts/' + selected.id, { method: 'DELETE' })
+      const result = await response.json().catch(() => null)
+      if (!response.ok || !result?.deleted) throw new Error(result?.error || '서버에서 청첩장을 삭제하지 못했습니다.')
+    }
+    if (localDraftIds.has(selected.id)) {
+      await deleteLocalDraft(selected.id)
+      localDraftIds.delete(selected.id)
+    }
+    drafts.value = drafts.value.filter(item => item.id !== selected.id)
+    openDraft(drafts.value[0])
+    saveStatus.value = '청첩장을 삭제했습니다.'
+  } catch (error) {
+    saveStatus.value = error instanceof TypeError ? '삭제 요청을 확인하지 못했습니다. 연결 상태를 확인해 주세요.' : error.message
+  } finally {
+    deleting.value = false
   }
 }
 
@@ -165,11 +201,11 @@ async function showPreview() {
     </header>
     <div class="admin-layout">
       <aside class="admin-side">
-        <button type="button" class="admin-primary" :disabled="saving || loading" @click="openDraft()">새 청첩장</button>
+        <button type="button" class="admin-primary" :disabled="busy || loading" @click="openDraft()">새 청첩장</button>
         <h2>저장된 초안</h2>
         <p v-if="!drafts.length">저장한 초안이 없습니다.</p>
         <button v-for="item in drafts" :key="item.id" type="button" class="admin-draft"
-          :aria-pressed="item.id === draft.id" :disabled="saving" @click="openDraft(item)">
+          :aria-pressed="item.id === draft.id" :disabled="busy" @click="openDraft(item)">
           {{ [item.groom, item.bride].filter(Boolean).join(' · ') || '제목 없는 초안' }}
           <small v-if="item.date">{{ item.date }}</small>
         </button>
@@ -178,7 +214,7 @@ async function showPreview() {
         <h1>청첩장 편집</h1>
         <p class="admin-note">{{ serverReady ? '초안은 관리자만 볼 수 있습니다. 공개하기를 누르면 공유 링크가 발급됩니다.' : '로컬 미리보기에서는 초안이 이 브라우저에 저장됩니다.' }}</p>
         <form ref="form" @submit.prevent>
-          <fieldset :disabled="saving || loading">
+          <fieldset :disabled="busy || loading">
             <legend>예식 정보</legend>
             <div class="admin-grid">
               <label>신랑 이름<input v-model.trim="draft.groom" required maxlength="40"></label>
@@ -191,7 +227,7 @@ async function showPreview() {
               <label class="admin-wide">초대 문구<textarea v-model.trim="draft.greeting" rows="4" maxlength="1000"></textarea></label>
             </div>
           </fieldset>
-          <fieldset v-for="{ key, label } in accountSides" :key="key" :disabled="saving || loading">
+          <fieldset v-for="{ key, label } in accountSides" :key="key" :disabled="busy || loading">
             <legend>{{ label }} 계좌</legend>
             <div class="admin-grid">
               <label>은행<input v-model.trim="draft.accounts[key].bank" maxlength="40"></label>
@@ -199,7 +235,7 @@ async function showPreview() {
               <label class="admin-wide">계좌번호<input v-model.trim="draft.accounts[key].number" maxlength="60"></label>
             </div>
           </fieldset>
-          <fieldset :disabled="saving || loading">
+          <fieldset :disabled="busy || loading">
             <legend>사진과 영상</legend>
             <p v-if="serverReady && attachmentBytes > 0" class="admin-note">
               새로 첨부한 파일 {{ attachmentSize.format(attachmentBytes / bytesPerMiB) }} MiB · 저장 요청 한도 {{ uploadLimitMiB }} MiB
@@ -225,9 +261,10 @@ async function showPreview() {
             </div>
           </fieldset>
           <div class="admin-actions">
-            <button type="button" :disabled="saving || loading" @click="showPreview">미리보기</button>
-            <button type="button" :disabled="saving || loading" @click="save()">{{ saving ? '저장 중' : '초안 저장' }}</button>
-            <button v-if="serverReady" type="button" class="admin-primary" :disabled="saving" @click="save(true)">{{ draft.published ? '공개 내용 업데이트' : '공개하기' }}</button>
+            <button v-if="savedDraft" type="button" class="admin-danger" :disabled="busy || loading" @click="deleteSelectedDraft">청첩장 삭제</button>
+            <button type="button" :disabled="busy || loading" @click="showPreview">미리보기</button>
+            <button type="button" :disabled="busy || loading" @click="save()">{{ saving ? '저장 중' : '초안 저장' }}</button>
+            <button v-if="serverReady" type="button" class="admin-primary" :disabled="busy" @click="save(true)">{{ draft.published ? '공개 내용 업데이트' : '공개하기' }}</button>
           </div>
           <p class="admin-note" role="status" v-text="saveStatus"></p>
         </form>

@@ -33,6 +33,7 @@ export function invitationRoutes({ directory, password }) {
     CREATE TABLE IF NOT EXISTS invitations (id TEXT PRIMARY KEY, draft TEXT NOT NULL, published TEXT, updated INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS media (id TEXT PRIMARY KEY, owner TEXT NOT NULL, type TEXT NOT NULL, contents BLOB NOT NULL);
     CREATE INDEX IF NOT EXISTS media_owner ON media(owner);
+    CREATE TABLE IF NOT EXISTS deleted_invitations (id TEXT PRIMARY KEY);
   `)
   const secret = password && hash(`admin:${password}`)
   const record = db.prepare('SELECT draft, published FROM invitations WHERE id = ?')
@@ -47,9 +48,39 @@ export function invitationRoutes({ directory, password }) {
   const mediaList = db.prepare('SELECT id FROM media WHERE owner = ?')
   const remove = db.prepare('DELETE FROM media WHERE id = ?')
 
+  const deleted = db.prepare('SELECT id FROM deleted_invitations WHERE id = ?')
+  const rememberDeletion = db.prepare('INSERT INTO deleted_invitations VALUES (?)')
+  const deleteInvitation = db.prepare('DELETE FROM invitations WHERE id = ?')
+  const deleteMedia = db.prepare('DELETE FROM media WHERE owner = ?')
+  const deleteComments = db.prepare('DELETE FROM guestbook WHERE invitation = ?')
+  const deleteAccess = db.prepare('DELETE FROM guestbook_access WHERE invitation = ?')
+
+  function sameSite(req) {
+    const origin = req.headers.origin
+    return req.headers['sec-fetch-site'] !== 'cross-site' &&
+      (!origin || URL.parse(origin)?.host === req.headers.host)
+  }
+
+  function deleteDraft(req, res, id) {
+    if (!sameSite(req)) return json(res, 403, { error: '같은 사이트에서만 삭제할 수 있습니다.' })
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      if (deleteInvitation.run(id).changes) {
+        rememberDeletion.run(id)
+        deleteMedia.run(id)
+        deleteComments.run(id)
+        deleteAccess.run(id)
+      }
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+    return json(res, 200, { deleted: true })
+  }
+
   async function save(req, res, id) {
-    if (req.headers['sec-fetch-site'] === 'cross-site' ||
-      (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host)) {
+    if (!sameSite(req)) {
       return json(res, 403, { error: '같은 사이트에서만 저장할 수 있습니다.' })
     }
     const chunks = []
@@ -118,6 +149,10 @@ export function invitationRoutes({ directory, password }) {
     const keep = new Set([...mediaIds(draft), ...mediaIds(JSON.parse(published))])
     db.exec('BEGIN IMMEDIATE')
     try {
+      if (deleted.get(id)) {
+        db.exec('ROLLBACK')
+        return json(res, 410, { error: '이미 삭제된 청첩장입니다. 새 청첩장을 만들어 주세요.' })
+      }
       for (const args of incoming) insert.run(...args)
       upsert.run(id, serialized, published, draft.updatedAt)
       for (const item of mediaList.all(id)) if (!keep.has(item.id)) remove.run(item.id)
@@ -150,6 +185,7 @@ export function invitationRoutes({ directory, password }) {
     const guestbookResponse = guestbook(req, res, path)
     if (guestbookResponse) return guestbookResponse
     const draft = draftPath.exec(path)
+    if (req.method === 'DELETE' && draft) return deleteDraft(req, res, draft[1])
     if (req.method === 'PUT' && draft) {
       try {
         return await save(req, res, draft[1])

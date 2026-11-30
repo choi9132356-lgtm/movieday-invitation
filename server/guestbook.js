@@ -78,6 +78,7 @@ export function guestbookRoutes(db, record, idPattern, json) {
     if (!comment && method === 'GET') return json(res, 200, { comments: entries.all(invitation), canDelete })
     if (!comment && method === 'POST') {
       const input = await readJson(req)
+      if (invitation !== 'home' && !record.get(invitation)?.published) return json(res, 404, null)
       const author = typeof input?.author === 'string' ? input.author.trim() : ''
       const message = typeof input?.message === 'string' ? input.message.trim() : ''
       if (!author || author.length > 30 || !message || message.length > 300) {

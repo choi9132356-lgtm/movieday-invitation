@@ -53,3 +53,5 @@ dialog.admin-preview { width: min(100% - 1.5rem, 30rem); max-height: 90dvh; max-
 .admin-share-row .admin-actions { align-items: center; justify-content: flex-start; }
 .admin-share-row > button { justify-self: start; }
 .admin-share-row .admin-note { margin: 0; }
+
+.admin .admin-danger { margin-right: auto; color: #922b29; border-color: #c48685; }
