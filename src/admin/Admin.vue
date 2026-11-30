@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import Invitation from '../App.vue'
+import { bytesPerMiB, uploadLimitMiB } from '../upload-limit.js'
 import { accountSides, emptyAccounts } from '../accounts.js'
 import { invitationFromDraft } from '../invitations.js'
 import { readDrafts, saveDraft } from './drafts.js'
@@ -12,8 +13,6 @@ function emptyDraft() {
 }
 
 const draft = ref(emptyDraft())
-const bytesPerMiB = 1024 * 1024
-const uploadLimitMiB = 64
 const attachmentBytes = computed(() => [...draft.value.photos, draft.value.video]
   .reduce((total, file) => total + (file instanceof File ? file.size : 0), 0))
 const attachmentSize = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 })
@@ -99,7 +98,7 @@ async function save(publish = false) {
   if (saving.value || loading.value) return
   if (publish && !form.value.reportValidity()) return
   if (serverReady.value && attachmentBytes.value >= uploadLimitMiB * bytesPerMiB) {
-    saveStatus.value = '새로 첨부한 파일이 너무 큽니다. 사진과 영상의 합계를 64 MiB 미만으로 줄여 주세요.'
+    saveStatus.value = '새로 첨부한 파일이 너무 큽니다. 사진과 영상의 합계를 ' + uploadLimitMiB + ' MiB 미만으로 줄여 주세요.'
     return
   }
   saving.value = true

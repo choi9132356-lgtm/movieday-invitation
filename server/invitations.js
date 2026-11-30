@@ -2,6 +2,7 @@ import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { bytesPerMiB, uploadLimitMiB } from '../src/upload-limit.js'
 import { guestbookRoutes, validatedAccounts } from './guestbook.js'
 
 const idPattern = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
@@ -9,7 +10,7 @@ const draftPath = new RegExp(`^/api/admin/drafts/(${idPattern})$`)
 const publicPath = new RegExp(`^/api/invitations/(${idPattern})$`)
 const mediaPath = new RegExp(`^/api/(admin/)?media/(${idPattern})$`)
 const supportedTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'video/mp4'])
-const maxBody = 64 * 1024 * 1024
+const maxBody = uploadLimitMiB * bytesPerMiB
 const fields = { groom: 40, bride: 40, date: 10, time: 5, venue: 100, hall: 100, address: 200, greeting: 1000 }
 const hash = value => createHash('sha256').update(value).digest()
 
@@ -57,7 +58,7 @@ export function invitationRoutes({ directory, password }) {
       length += chunk.length
       if (length > maxBody) {
         req.resume()
-        return json(res, 413, { error: '한 번에 최대 64 MiB까지 저장할 수 있습니다.' })
+        return json(res, 413, { error: '한 번에 최대 ' + uploadLimitMiB + ' MiB까지 저장할 수 있습니다.' })
       }
       chunks.push(chunk)
     }
