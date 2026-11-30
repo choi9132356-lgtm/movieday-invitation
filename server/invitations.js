@@ -108,7 +108,7 @@ export function invitationRoutes({ directory, password }) {
       draft.accounts = validatedAccounts(input.accounts)
     } catch (error) {
       if (!(error instanceof TypeError)) throw error
-      return json(res, 400, { error: '신랑 측·신부 측 계좌를 확인해 주세요. 은행과 예금주는 40자, 계좌번호는 60자까지 입력할 수 있습니다.' })
+      return json(res, 400, { error: '등록한 계좌 정보를 확인해 주세요. 은행과 예금주는 40자, 계좌번호는 60자까지 입력할 수 있습니다.' })
     }
     const publish = form.get('publish') === 'true'
     if (publish && (!draft.groom || !draft.bride || !draft.venue || !draft.address || !validSchedule(draft))) {
