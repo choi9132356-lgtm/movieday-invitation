@@ -17,6 +17,7 @@ const preview = shallowRef(null)
 const dialog = ref()
 const form = ref()
 const message = ref('')
+const saveStatus = ref('')
 const saving = ref(false)
 const loading = ref(true)
 const serverReady = ref(false)
@@ -50,6 +51,7 @@ function openDraft(record = emptyDraft()) {
   draft.value = { ...record, accounts, photos: [...record.photos] }
   managerLink.value = ''
   message.value = ''
+  saveStatus.value = ''
   publicLink.value = record.published ? linkFor(record.id) : ''
 }
 
@@ -89,8 +91,10 @@ async function copyLink(link, label) {
 }
 
 async function save(publish = false) {
+  if (saving.value || loading.value) return
   if (publish && !form.value.reportValidity()) return
   saving.value = true
+  saveStatus.value = publish ? '공개 내용 저장 중…' : '초안 저장 중…'
   try {
     let record = { ...draft.value, photos: [...draft.value.photos], updatedAt: Date.now() }
     if (serverReady.value) {
@@ -102,8 +106,14 @@ async function save(publish = false) {
       for (const photo of photos) payload.append('photos', mediaPart(photo))
       if (video) payload.set('video', mediaPart(video))
       const response = await fetch('/api/admin/drafts/' + record.id, { method: 'PUT', body: payload })
-      const result = await response.json()
-      if (!response.ok) throw new Error(result.error)
+      const result = await response.json().catch(() => null)
+      if (!response.ok) {
+        const fallback = response.status === 413
+          ? '첨부 파일이 너무 큽니다. 사진이나 영상의 용량을 줄여 주세요.'
+          : '저장 요청이 실패했습니다. 오류 번호 ' + response.status
+        throw new Error(result?.error || fallback)
+      }
+      if (result?.id !== record.id) throw new Error('서버의 저장 결과를 확인할 수 없습니다.')
       record = result
     } else {
       if (!import.meta.env.DEV) throw new Error('서버에 연결한 뒤 다시 시도해 주세요.')
@@ -111,9 +121,9 @@ async function save(publish = false) {
     }
     drafts.value = [record, ...drafts.value.filter(item => item.id !== record.id)]
     openDraft(record)
-    message.value = publish ? '청첩장을 공개했습니다.' : serverReady.value ? '서버에 초안을 저장했습니다.' : '이 브라우저에 초안을 저장했습니다.'
+    saveStatus.value = publish ? '청첩장을 공개했습니다.' : serverReady.value ? '서버에 초안을 저장했습니다.' : '이 브라우저에 초안을 저장했습니다.'
   } catch (error) {
-    message.value = error instanceof TypeError ? '초안을 저장하지 못했습니다. 연결 상태를 확인해 주세요.' : error.message
+    saveStatus.value = error instanceof TypeError ? '저장하지 못했습니다. 연결 상태를 확인해 주세요.' : error.message
   } finally {
     saving.value = false
   }
@@ -159,7 +169,7 @@ async function showPreview() {
       <main class="admin-main">
         <h1>청첩장 편집</h1>
         <p class="admin-note">{{ serverReady ? '초안은 관리자만 볼 수 있습니다. 공개하기를 누르면 공유 링크가 발급됩니다.' : '로컬 미리보기에서는 초안이 이 브라우저에 저장됩니다.' }}</p>
-        <form ref="form" @submit.prevent="save()">
+        <form ref="form" @submit.prevent>
           <fieldset :disabled="saving || loading">
             <legend>예식 정보</legend>
             <div class="admin-grid">
@@ -205,10 +215,10 @@ async function showPreview() {
           </fieldset>
           <div class="admin-actions">
             <button type="button" :disabled="saving || loading" @click="showPreview">미리보기</button>
-            <button type="submit" formnovalidate :disabled="saving || loading">{{ saving ? '저장 중' : '초안 저장' }}</button>
+            <button type="button" :disabled="saving || loading" @click="save()">{{ saving ? '저장 중' : '초안 저장' }}</button>
             <button v-if="serverReady" type="button" class="admin-primary" :disabled="saving" @click="save(true)">{{ draft.published ? '공개 내용 업데이트' : '공개하기' }}</button>
           </div>
-
+          <p class="admin-note" role="status" v-text="saveStatus"></p>
         </form>
         <section v-if="publicLink" class="admin-share" aria-labelledby="admin-share-title">
           <h2 id="admin-share-title">청첩장 링크</h2>
