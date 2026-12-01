@@ -4,9 +4,11 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { bytesPerMiB, uploadLimitMiB } from '../src/upload-limit.js'
 import { guestbookRoutes, validatedAccounts } from './guestbook.js'
+import { downloadKeepsake } from './keepsake.js'
 
 const idPattern = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
 const draftPath = new RegExp(`^/api/admin/drafts/(${idPattern})$`)
+const keepsakePath = new RegExp(`^/api/admin/drafts/(${idPattern})/keepsake\\.zip$`)
 const publicPath = new RegExp(`^/api/invitations/(${idPattern})$`)
 const mediaPath = new RegExp(`^/api/(admin/)?media/(${idPattern})$`)
 const supportedTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'video/mp4'])
@@ -27,7 +29,8 @@ function validSchedule({ date, time }) {
 
 export function invitationRoutes({ directory, password }) {
   mkdirSync(directory, { recursive: true })
-  const db = new DatabaseSync(join(directory, 'invitations.sqlite'))
+  const databasePath = join(directory, 'invitations.sqlite')
+  const db = new DatabaseSync(databasePath)
   db.exec(`
     PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS invitations (id TEXT PRIMARY KEY, draft TEXT NOT NULL, published TEXT, updated INTEGER NOT NULL);
@@ -193,6 +196,8 @@ export function invitationRoutes({ directory, password }) {
     }
     const guestbookResponse = guestbook(req, res, path)
     if (guestbookResponse) return guestbookResponse
+    const keepsake = keepsakePath.exec(path)
+    if (req.method === 'GET' && keepsake) return downloadKeepsake({ databasePath, id: keepsake[1], res, json })
     const draft = draftPath.exec(path)
     if (req.method === 'DELETE' && draft) return deleteDraft(req, res, draft[1])
     if (req.method === 'PUT' && draft) {

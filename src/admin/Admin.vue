@@ -279,6 +279,10 @@ async function showPreview() {
         <section v-if="publicLink" class="admin-share" aria-labelledby="admin-share-title">
           <h2 id="admin-share-title">청첩장 링크</h2>
           <div class="admin-share-row">
+            <a :href="'/api/admin/drafts/' + draft.id + '/keepsake.zip'" download>소장용 ZIP 다운로드</a>
+            <p class="admin-note">공개된 청첩장 기준으로 예식 정보, 사진, 영상과 썸네일을 내려받습니다. 계좌와 댓글은 포함되지 않습니다.</p>
+          </div>
+          <div class="admin-share-row">
             <label>하객에게 보낼 링크
               <input :value="publicLink" readonly @focus="$event.target.select()">
             </label>
