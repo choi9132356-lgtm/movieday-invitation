@@ -63,6 +63,10 @@ const copyDialog = ref()
 const photoDialog = ref()
 const qrDialog = ref()
 const photoIndex = ref(0)
+const initialPhotoCount = 10
+const galleryExpanded = ref(false)
+const remainingPhotos = Math.max(0, photos.length - initialPhotoCount)
+const visiblePhotos = computed(() => galleryExpanded.value ? photos : photos.slice(0, initialPhotoCount))
 const qrImage = ref('')
 const qrMessage = ref('')
 let clock
@@ -174,7 +178,7 @@ function navigateSection(event) {
 
     <section v-if="greeting.length" id="greeting" class="section greeting" aria-labelledby="greeting-title">
       <div class="greeting-card">
-        <h2 id="greeting-title">우리의 작은 정원에 초대해요</h2>
+        <h2 id="greeting-title">두 사람이 한 길을 걷습니다</h2>
         <div class="greeting-divider" aria-hidden="true">♥</div>
         <p class="greeting-copy"><span v-for="(line, index) of greeting" :key="index">{{ line }}</span></p>
         <p class="greeting-names">{{ couple.groom }} <span>·</span> {{ couple.bride }}</p>
@@ -225,11 +229,16 @@ function navigateSection(event) {
       <img class="storybook-sticker" src="/storybook/camera.png" alt="" loading="lazy">
       <p class="eyebrow">GALLERY</p>
       <h2 id="gallery-title">우리의 순간</h2>
-      <div class="gallery">
-        <button v-for="(photo, index) in photos" :key="photo.src" type="button" @click="showPhoto(index)" :aria-label="photo.alt + ' 크게 보기'">
+      <div id="gallery-photos" class="gallery">
+        <button v-for="(photo, index) in visiblePhotos" :key="photo.src" type="button" @click="showPhoto(index)" :aria-label="photo.alt + ' 크게 보기'">
           <img :src="photo.src" :alt="photo.alt" loading="lazy">
         </button>
       </div>
+      <button v-if="remainingPhotos" type="button" class="button gallery-toggle"
+        :aria-expanded="galleryExpanded" aria-controls="gallery-photos" @click="galleryExpanded = !galleryExpanded">
+        {{ galleryExpanded ? '사진 접기' : '사진 ' + remainingPhotos + '장 더 보기' }}
+        <span class="gallery-chevron" aria-hidden="true"></span>
+      </button>
     </section>
 
     <section id="location" class="section panel" aria-labelledby="location-title">

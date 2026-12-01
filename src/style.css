@@ -147,29 +147,29 @@ dialog input { width: 100%; padding: .5rem; border: 1px solid #a68c6a; }
   width: 100%;
   max-width: 29rem;
   background: var(--paper);
-  --paper: #e9f6fc;
-  --gold: #365970;
-  --line: #accbdc;
-  color: #273e52;
+  --paper: #fffaf1;
+  --gold: #805b2e;
+  --line: #dacbb5;
+  color: #392f25;
 }
 .page { padding: 0; overflow-wrap: anywhere; }
 .page h2 { font-size: clamp(1.5rem, 6vw, 1.875rem); }
 .page .section { padding: 3.5rem clamp(1rem, 5vw, 1.5rem); }
 .cover { display: block; border: 0; min-height: 0; }
 .cover-photo { aspect-ratio: 4 / 5; height: auto; max-height: none; }
-.cover-text { padding: 2rem 1rem 2.5rem; background: #d4edf8; border-radius: 2rem 2rem 0 0; position: relative; margin-top: -1.25rem; }
+.cover-text { padding: 2rem 1rem 2.5rem; background: #f7f2e8; border-radius: 2rem 2rem 0 0; position: relative; margin-top: -1.25rem; }
 .cover h1 { font-size: clamp(1.75rem, 7vw, 2.4rem); margin-bottom: .85rem; }
 .cover-schedule { margin: 0; }
 .eyebrow { font-size: .75rem; }
-.page .greeting { padding: .65rem clamp(.55rem, 2.5vw, .95rem) 1.25rem; background: #dcf3fc; }
+.page .greeting { padding: .65rem clamp(.55rem, 2.5vw, .95rem) 1.25rem; background: #fffaf1; }
 .greeting-card {
   min-height: 25rem;
   display: flex;
   flex-direction: column;
   justify-content: center;
   padding: clamp(4rem, 20vw, 6rem) clamp(1.45rem, 7vw, 2.5rem);
-  background: url("/storybook/greeting-toy-frame.png") center / 100% 100% no-repeat, #e9f7fc;
-  color: #25435b;
+  background: url("/storybook/cherry-blossom-frame.png") center / 100% 100% no-repeat, #fffaf1;
+  color: #49372d;
   border-radius: 1.4rem;
   font-family: "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
 }
@@ -186,18 +186,27 @@ dialog input { width: 100%; padding: .5rem; border: 1px solid #a68c6a; }
 .storybook-cover { aspect-ratio: 4 / 5; height: auto; object-fit: cover; }
 .storybook-sticker { width: 6rem; height: 5rem; object-fit: contain; margin: 0 auto .8rem; }
 .greeting-copy { margin: 0; }
-.page .film { background: #f0edf8; }
-.film .eyebrow { color: #665484; }
+.page .film { background: #fffaf1; }
+.film .eyebrow { color: #805b2e; }
 .film .video-frame { border-radius: .65rem; overflow: hidden; }
 .film .video-placeholder { color: #fffaf1; background: #37312c; }
-#schedule { background: #fff5df; }
-#location { background: #e4f3e9; }
-.share { background: #fbeaf0; }
+#schedule { background: var(--paper); }
+#location { background: #fffaf1; }
+.share { background: #fffaf1; }
 .calendar { background: #fffdfa; border-radius: 1rem; }
-.wedding-day { background: #a94460; }
-.video-frame:not(:has(.video-poster)) video { background: radial-gradient(ellipse at center, #5d6b89, #273a52); }
+.wedding-day { background: var(--gold); }
+.video-frame:not(:has(.video-poster)) video { background: radial-gradient(ellipse at center, #615044, #30251f); }
 .page .panel { border: 0; }
 .page .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.gallery-toggle { gap: .6rem; margin-top: 1rem; }
+.gallery-chevron {
+  width: .45rem;
+  height: .45rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-.12rem) rotate(45deg);
+}
+.gallery-toggle[aria-expanded="true"] .gallery-chevron { transform: translateY(.12rem) rotate(225deg); }
 .gallery button { border-radius: .3rem; }
 .page .button { border-radius: 1.5rem; }
 .accounts summary { display: list-item; min-height: 2.75rem; padding-block: .5rem; }
@@ -210,7 +219,7 @@ dialog input { width: 100%; padding: .5rem; border: 1px solid #a68c6a; }
   padding: 1.25rem clamp(.5rem, 3vw, 1.25rem) 1.65rem;
   border: 1px solid #e3c890;
   border-radius: 1.7rem;
-  background: #edf8fd;
+  background: #fffdf8;
   box-shadow: 0 0 0 .4rem #fffaf0;
 }
 .calendar-decoration { width: min(100%, 16rem); height: 5rem; object-fit: contain; margin: -1rem auto .4rem; }
@@ -230,9 +239,9 @@ dialog input { width: 100%; padding: .5rem; border: 1px solid #a68c6a; }
 .direction-card div + div { margin-top: 1rem; }
 .direction-card dt { font-weight: 700; }
 .direction-card dd { margin: .25rem 0 0; white-space: pre-line; }
-.notice { background: #f1edf8; }
+.notice { background: #fffaf1; }
 .notice-copy { white-space: pre-line; margin: 1rem 0 0; }
-.notice-buttons [aria-pressed="true"] { background: #365970; color: white; }
+.notice-buttons [aria-pressed="true"] { background: #805b2e; color: white; }
 .account-side {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(5rem, 30%); gap: .7rem;
   align-items: center; background: #fff9ed; padding: 1rem; border-radius: 1.25rem; margin-top: 1rem;
@@ -275,16 +284,16 @@ dialog input { width: 100%; padding: .5rem; border: 1px solid #a68c6a; }
 .closing-caption .button { color: #fffaf0; background: #4a303b; border-color: #ffebd1; }
 .share .sample-note { margin: 0; padding: .85rem 1rem; text-align: center; }
 
-.guestbook { background: #dcf3fc; }
+.guestbook { background: #fffaf1; }
 .guestbook h2::after {
   content: "";
   display: block;
   width: 1.75rem;
   height: 1px;
   margin: .8rem auto 0;
-  background: #8aa9ba;
+  background: #b7a374;
 }
-.guestbook .guestbook-open { gap: .45rem; border-color: #38536a; color: #2d465b; }
+.guestbook .guestbook-open { gap: .45rem; border-color: #a68c6a; color: #674722; }
 .guestbook-dialog {
   width: min(100% - 1.5rem, 26rem);
   max-width: none;
@@ -333,9 +342,9 @@ dialog input { width: 100%; padding: .5rem; border: 1px solid #a68c6a; }
   gap: clamp(.25rem, 1.3vw, .7rem);
   margin-inline: auto;
   padding-inline: clamp(.35rem, 2vw, .85rem);
-  background: #e4f4eb;
-  border-bottom: 1px solid #b8d6c6;
-  color: #295646;
+  background: #f7f2e8;
+  border-bottom: 1px solid #dacbb5;
+  color: #674722;
   font-size: clamp(.6875rem, 3.25vw, .875rem);
 }
 .site-header a {
@@ -351,4 +360,34 @@ dialog input { width: 100%; padding: .5rem; border: 1px solid #a68c6a; }
   flex: 0 0 auto;
   gap: clamp(.25rem, 2vw, .85rem);
   white-space: nowrap;
+}
+/* The cherry-blossom sections share a palette, with a distinct frame for each. */
+.venue-map {
+  border: 3px double #b8915d;
+  border-radius: 1.5rem .55rem 1.5rem .55rem;
+  box-shadow: 0 .2rem .65rem #805b2e18;
+}
+.direction-card { border: 1px solid #d9bd8e; border-inline-start: .25rem solid #c69688; }
+.account-side {
+  border: 1px solid #d8bd94;
+  border-radius: 1.35rem;
+  box-shadow: inset 0 0 0 .22rem #fffdf5, inset 0 0 0 .28rem #e9d6bc;
+  padding: 1.15rem;
+}
+.account-bride { border-color: #dcb5ae; }
+.account-portrait { border: 3px double #b8915d; padding: .18rem; }
+.account-portrait img { border-radius: inherit; }
+.account-card { border-color: #e3d2bd; }
+.guestbook {
+  border-radius: 1.65rem;
+  background:
+    radial-gradient(ellipse at top left, #f6dfda, transparent 27%),
+    radial-gradient(ellipse at bottom right, #f6dfda, transparent 27%),
+    var(--paper);
+}
+.calendar-card { border: 3px double #c6a46d; box-shadow: 0 0 0 .24rem #f4e8d3; }
+.notice-copy {
+  border: 1px solid #dcc4a3;
+  border-block: 3px double #c9a276;
+  border-radius: .5rem;
 }
