@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import QRCode from 'qrcode'
 import Guestbook from './Guestbook.vue'
+import { invitationUrl } from './invitation-url.js'
 import { accountList } from './accounts.js'
 import defaultInvitation from './data/invitation.json'
 import { calendarDays, daysUntil, weddingTime } from './wedding-date.js'
@@ -21,7 +22,7 @@ const dayCount = computed(() => daysUntil(date, now.value))
 const countdown = computed(() => dayCount.value === 0 ? 'D-DAY' : dayCount.value > 0 ? 'D−' + dayCount.value : 'D+' + Math.abs(dayCount.value))
 const title = couple.groom + ' · ' + couple.bride + '의 결혼식'
 const inviteIsOnline = !props.preview && /^https?:$/.test(window.location.protocol)
-const shareUrl = new URL(window.location.pathname, window.location.origin).href
+const shareUrl = invitationUrl(window.location.pathname, window.location.origin).href
 const videoFailed = ref(false)
 const status = ref('')
 const copyValue = ref('')

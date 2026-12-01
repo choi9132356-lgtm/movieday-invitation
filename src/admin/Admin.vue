@@ -4,6 +4,7 @@ import Invitation from '../App.vue'
 import { bytesPerMiB, uploadLimitMiB } from '../upload-limit.js'
 import { accountSides, emptyAccounts } from '../accounts.js'
 import { invitationFromDraft } from '../invitations.js'
+import { invitationUrl } from '../invitation-url.js'
 import { deleteLocalDraft, readDrafts, saveDraft } from './drafts.js'
 import './admin.css'
 
@@ -72,7 +73,7 @@ function addMedia(event, type) {
 }
 
 function linkFor(id) {
-  return new URL('/w/' + id, location.origin).href
+  return invitationUrl('/w/' + id, location.origin).href
 }
 
 async function getManagerLink(id) {
