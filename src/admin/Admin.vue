@@ -273,7 +273,7 @@ async function showPreview() {
                   <span>{{ draft.video.name }}</span>
                   <button type="button" @click="draft.video = null">제거</button>
                 </div>
-                <label>대체 표지 이미지 (웨딩 사진이 없을 때)<input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" @change="addMedia($event, 'videoPoster')"></label>
+                <label>영상 썸네일<input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" @change="addMedia($event, 'videoPoster')"></label>
                 <p class="admin-note">가로 16:9를 권장합니다. 비워 두면 첫 번째 웨딩 사진이 표시됩니다.</p>
                 <div v-if="draft.videoPoster" class="admin-files">
                   <span>{{ draft.videoPoster.name }}</span>
