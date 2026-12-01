@@ -35,7 +35,7 @@ const videoFailed = ref(false)
 const videoPlayer = ref()
 const videoStarted = ref(false)
 const weddingArtwork = '/storybook/cherry-blossom-cover.jpg'
-const coverImage = video.poster || weddingArtwork
+const coverImage = photos[0]?.src || video.poster || weddingArtwork
 const coverFailed = ref(false)
 const directions = [
   { label: '지하철', icon: '🚇', text: venue.subway },

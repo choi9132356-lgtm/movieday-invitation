@@ -92,6 +92,10 @@ async function getManagerLink(id) {
   }
 }
 
+function downloadKeepsake() {
+  window.location.assign('/api/admin/drafts/' + draft.value.id + '/keepsake.zip')
+}
+
 async function copyLink(link, label) {
   try {
     await navigator.clipboard.writeText(link)
@@ -269,7 +273,7 @@ async function showPreview() {
                   <span>{{ draft.video.name }}</span>
                   <button type="button" @click="draft.video = null">제거</button>
                 </div>
-                <label>청첩장 표지 썸네일<input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" @change="addMedia($event, 'videoPoster')"></label>
+                <label>대체 표지 이미지 (웨딩 사진이 없을 때)<input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" @change="addMedia($event, 'videoPoster')"></label>
                 <p class="admin-note">가로 16:9를 권장합니다. 비워 두면 첫 번째 웨딩 사진이 표시됩니다.</p>
                 <div v-if="draft.videoPoster" class="admin-files">
                   <span>{{ draft.videoPoster.name }}</span>
@@ -289,7 +293,7 @@ async function showPreview() {
         <section v-if="publicLink" class="admin-share" aria-labelledby="admin-share-title">
           <h2 id="admin-share-title">청첩장 링크</h2>
           <div class="admin-share-row">
-            <a :href="'/api/admin/drafts/' + draft.id + '/keepsake.zip'" download>소장용 ZIP 다운로드</a>
+            <button type="button" @click="downloadKeepsake">소장용 ZIP 다운로드</button>
             <p class="admin-note">공개된 청첩장 기준으로 예식 정보, 사진, 영상과 썸네일을 내려받습니다. 계좌와 댓글은 포함되지 않습니다.</p>
           </div>
           <div class="admin-share-row">
