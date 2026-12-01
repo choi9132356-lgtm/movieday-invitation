@@ -58,7 +58,21 @@ section[id] { scroll-margin-top: 1rem; }
 .greeting-copy { line-height: 2.15; }
 .panel { background: var(--paper); border: 1px solid var(--line); padding-inline: 1rem; }
 .video-placeholder { display: grid; place-items: center; min-height: 9rem; margin: 1.75rem auto 0; max-width: 36rem; background: #f0e7d8; padding: 1rem; }
-video { width: 100%; max-width: 42rem; max-height: 75vh; margin-top: 1rem; background: #392f25; }
+.video-frame { position: relative; width: 100%; max-width: 42rem; margin: 1rem auto 0; }
+.video-frame video { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 75vh; object-fit: contain; background: #201a15; }
+.video-play {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  padding: .65rem 1.15rem;
+  border: 1px solid #fff8e9;
+  border-radius: 2rem;
+  background: #201a15;
+  color: #fff8e9;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
 .calendar { width: min(100%, 22rem); margin: 1.65rem auto 1rem; table-layout: fixed; border-collapse: collapse; }
 .calendar caption { padding: .55rem 0 .85rem; color: var(--gold); border-top: 1px solid var(--line); }
 .calendar th, .calendar td { height: 2.65rem; padding: 0; }

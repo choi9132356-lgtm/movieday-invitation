@@ -46,6 +46,8 @@ pnpm preview
 
 [Unsplash 라이선스](https://unsplash.com/license) · [표지](https://images.unsplash.com/photo-1537633552985-df8429e8048b) · [갤러리 2](https://images.unsplash.com/photo-1591604466107-ec97de577aff) · [갤러리 3](https://images.unsplash.com/photo-1465495976277-4387d4b0b4c6)
 
+고객별 청첩장의 **사진과 영상 → 영상 썸네일**에 16:9 이미지를 등록할 수 있습니다. 비워 두면 첫 번째 웨딩 사진을 사용합니다.
+
 ## 계좌와 축하 메시지
 
 - 고객별 청첩장은 초안에 신랑·신부 본인과 양가 아버님 계좌를 각각 입력할 수 있습니다. 계좌번호가 비어 있는 항목은 숨겨집니다. 기존 공개 청첩장에 적용하려면 **공개 내용 업데이트**를 누릅니다.

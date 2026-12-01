@@ -24,6 +24,9 @@ const title = couple.groom + ' · ' + couple.bride + '의 결혼식'
 const inviteIsOnline = !props.preview && /^https?:$/.test(window.location.protocol)
 const shareUrl = invitationUrl(window.location.pathname, window.location.origin).href
 const videoFailed = ref(false)
+const videoPlayer = ref()
+const videoStarted = ref(false)
+const videoPoster = video.poster || photos[0]?.src
 const status = ref('')
 const copyValue = ref('')
 const copyDialog = ref()
@@ -43,6 +46,15 @@ onUnmounted(() => {
   clearInterval(clock)
   clearTimeout(statusTimer)
 })
+
+async function playInvitation() {
+  try {
+    await videoPlayer.value.play()
+    videoPlayer.value.focus()
+  } catch {
+    announce('영상 아래의 재생 버튼을 눌러 주세요.')
+  }
+}
 
 function announce(message) {
   status.value = message
@@ -126,10 +138,15 @@ const mapQuery = encodeURIComponent(venue.address.replace(/\s*\(예시 주소\)$
     <section class="section panel" aria-labelledby="video-title">
       <p class="eyebrow">WEDDING FILM</p>
       <h2 id="video-title">영상으로 전하는 초대</h2>
-      <video v-if="video.src && !videoFailed" :src="video.src" :poster="video.poster || undefined"
-        controls playsinline preload="metadata" @error="videoFailed = true">
-        브라우저에서 영상 재생을 지원하지 않습니다.
-      </video>
+      <div v-if="video.src && !videoFailed" class="video-frame">
+        <video ref="videoPlayer" :src="video.src" :poster="videoPoster"
+          controls playsinline preload="metadata" @playing="videoStarted = true" @error="videoFailed = true">
+          브라우저에서 영상 재생을 지원하지 않습니다.
+        </video>
+        <button v-if="videoPoster && !videoStarted" type="button" class="video-play" @click="playInvitation">
+          초대 영상 보기
+        </button>
+      </div>
       <p v-else class="video-placeholder">{{ videoFailed ? '영상을 불러올 수 없어요.' : '초대 영상은 아직 공개되지 않았어요.' }}</p>
     </section>
 

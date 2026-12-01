@@ -144,6 +144,15 @@ export function invitationRoutes({ directory, password }) {
       if (!(error instanceof TypeError || error instanceof SyntaxError)) throw error
       return json(res, 400, { error: '초대 영상을 저장할 수 없습니다. 비어 있지 않은 MP4 파일을 다시 첨부해 주세요.' })
     }
+    const videoPoster = form.get('videoPoster')
+    try {
+      // Older editors do not send a poster field. Preserve the saved one unless explicitly removed.
+      draft.videoPoster = videoPoster ? await readMedia(videoPoster, 'image')
+        : form.has('videoPoster') ? null : JSON.parse(record.get(id)?.draft ?? 'null')?.videoPoster ?? null
+    } catch (error) {
+      if (!(error instanceof TypeError || error instanceof SyntaxError)) throw error
+      return json(res, 400, { error: '영상 썸네일을 저장할 수 없습니다. JPEG, PNG, WebP, GIF 또는 AVIF 파일을 다시 첨부해 주세요.' })
+    }
     const serialized = JSON.stringify(draft)
     const published = publish ? serialized : record.get(id)?.published ?? null
     const keep = new Set([...mediaIds(draft), ...mediaIds(JSON.parse(published))])
@@ -216,7 +225,7 @@ export function invitationRoutes({ directory, password }) {
 }
 
 function mediaIds(data) {
-  return data ? [...data.photos.map(photo => photo.id), data.video?.id].filter(Boolean) : []
+  return data ? [...data.photos.map(photo => photo.id), data.video?.id, data.videoPoster?.id].filter(Boolean) : []
 }
 
 export function sendRange(req, res, type, size, headers, send) {

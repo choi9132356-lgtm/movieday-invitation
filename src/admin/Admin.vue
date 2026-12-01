@@ -10,11 +10,11 @@ import './admin.css'
 
 function emptyDraft() {
   return { id: crypto.randomUUID(), groom: '', bride: '', date: '', time: '', venue: '',
-    hall: '', address: '', greeting: '', accounts: emptyAccounts(), photos: [], video: null }
+    hall: '', address: '', greeting: '', accounts: emptyAccounts(), photos: [], video: null, videoPoster: null }
 }
 
 const draft = ref(emptyDraft())
-const attachmentBytes = computed(() => [...draft.value.photos, draft.value.video]
+const attachmentBytes = computed(() => [...draft.value.photos, draft.value.video, draft.value.videoPoster]
   .reduce((total, file) => total + (file instanceof File ? file.size : 0), 0))
 const attachmentSize = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 })
 const drafts = shallowRef([])
@@ -68,7 +68,7 @@ function openDraft(record = emptyDraft()) {
 function addMedia(event, type) {
   const files = Array.from(event.target.files)
   if (type === 'photos') draft.value.photos.push(...files)
-  if (type === 'video') draft.value.video = files[0] ?? draft.value.video
+  if (type === 'video' || type === 'videoPoster') draft.value[type] = files[0] ?? draft.value[type]
   event.target.value = ''
 }
 
@@ -112,13 +112,14 @@ async function save(publish = false) {
   try {
     let record = { ...draft.value, photos: [...draft.value.photos], updatedAt: Date.now() }
     if (serverReady.value) {
-      const { photos, video, ...details } = record
+      const { photos, video, videoPoster, ...details } = record
       const payload = new FormData()
       const mediaPart = file => file instanceof File ? file : JSON.stringify(file)
       payload.set('details', JSON.stringify(details))
       payload.set('publish', String(publish))
       for (const photo of photos) payload.append('photos', mediaPart(photo))
       if (video) payload.set('video', mediaPart(video))
+      payload.set('videoPoster', videoPoster ? mediaPart(videoPoster) : '')
       const response = await fetch('/api/admin/drafts/' + record.id, { method: 'PUT', body: payload })
       const result = await response.json().catch(() => null)
       if (!response.ok) {
@@ -257,6 +258,12 @@ async function showPreview() {
                 <div v-if="draft.video" class="admin-files">
                   <span>{{ draft.video.name }}</span>
                   <button type="button" @click="draft.video = null">제거</button>
+                </div>
+                <label>영상 썸네일<input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" @change="addMedia($event, 'videoPoster')"></label>
+                <p class="admin-note">가로 16:9를 권장합니다. 비워 두면 첫 번째 웨딩 사진이 표시됩니다.</p>
+                <div v-if="draft.videoPoster" class="admin-files">
+                  <span>{{ draft.videoPoster.name }}</span>
+                  <button type="button" @click="draft.videoPoster = null">썸네일 제거</button>
                 </div>
               </div>
             </div>
