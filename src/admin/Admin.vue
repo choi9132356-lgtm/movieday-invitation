@@ -73,6 +73,15 @@ function addMedia(event, type) {
   event.target.value = ''
 }
 
+function movePhoto(index, offset) {
+  const photos = draft.value.photos
+  const destination = index + offset
+  if (destination < 0 || destination >= photos.length) return
+
+  const [photo] = photos.splice(index, 1)
+  photos.splice(destination, 0, photo)
+}
+
 function linkFor(id) {
   return invitationUrl('/w/' + id, location.origin).href
 }
@@ -259,11 +268,15 @@ async function showPreview() {
             <div class="admin-grid">
               <div>
                 <label>웨딩 사진<input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" multiple @change="addMedia($event, 'photos')"></label>
-                <p class="admin-note">첫 번째 사진이 표지에 사용됩니다.</p>
-                <ol v-if="draft.photos.length" class="admin-files">
+                <p class="admin-note">위로·아래로 버튼으로 순서를 바꿀 수 있습니다. 첫 번째 사진이 표지에 사용됩니다.</p>
+                <ol v-if="draft.photos.length" class="admin-files admin-photo-list">
                   <li v-for="(file, index) in draft.photos" :key="index">
                     <span>{{ file.name }}</span>
-                    <button type="button" :aria-label="file.name + ' 제거'" @click="draft.photos.splice(index, 1)">제거</button>
+                    <div class="admin-photo-actions">
+                      <button type="button" :disabled="index === 0" :aria-label="file.name + ' 위로 이동'" @click="movePhoto(index, -1)">위로</button>
+                      <button type="button" :disabled="index === draft.photos.length - 1" :aria-label="file.name + ' 아래로 이동'" @click="movePhoto(index, 1)">아래로</button>
+                      <button type="button" :aria-label="file.name + ' 제거'" @click="draft.photos.splice(index, 1)">제거</button>
+                    </div>
                   </li>
                 </ol>
               </div>
