@@ -84,13 +84,6 @@ section[id] { scroll-margin-top: 1rem; }
 .gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(.45rem, 2vw, 1rem); }
 .gallery button { border: 0; padding: 0; overflow: hidden; background: #e7d9c5; }
 .gallery img { aspect-ratio: 4 / 5; height: auto; object-fit: cover; }
-.gallery .gallery-featured {
-  grid-column: 1 / -1;
-  justify-self: center;
-  width: min(100%, 38rem);
-  background: transparent;
-}
-.gallery .gallery-featured img { aspect-ratio: auto; max-height: min(72vh, 36rem); object-fit: contain; }
 .actions { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; justify-content: center; }
 .button {
   display: inline-flex;

@@ -33,11 +33,6 @@ const copyDialog = ref()
 const photoDialog = ref()
 const qrDialog = ref()
 const photoIndex = ref(0)
-const galleryPhotos = [...photos]
-if (galleryPhotos.length > 1) {
-  const [featured] = galleryPhotos.splice(Math.min(2, galleryPhotos.length - 1), 1)
-  galleryPhotos.unshift(featured)
-}
 const qrImage = ref('')
 const qrMessage = ref('')
 let clock
@@ -106,7 +101,7 @@ function showPhoto(index) {
 }
 
 function changePhoto(direction) {
-  photoIndex.value = (photoIndex.value + direction + galleryPhotos.length) % galleryPhotos.length
+  photoIndex.value = (photoIndex.value + direction + photos.length) % photos.length
 }
 
 const mapQuery = encodeURIComponent(venue.address.replace(/\s*\(예시 주소\)$/, ''))
@@ -179,8 +174,7 @@ const mapQuery = encodeURIComponent(venue.address.replace(/\s*\(예시 주소\)$
       <p class="eyebrow">GALLERY</p>
       <h2 id="gallery-title">우리의 순간</h2>
       <div class="gallery">
-        <button v-for="(photo, index) in galleryPhotos" :key="index" type="button"
-          :class="{ 'gallery-featured': index === 0 }" @click="showPhoto(index)" :aria-label="photo.alt + ' 크게 보기'">
+        <button v-for="(photo, index) in photos" :key="photo.src" type="button" @click="showPhoto(index)" :aria-label="photo.alt + ' 크게 보기'">
           <img :src="photo.src" :alt="photo.alt" loading="lazy">
         </button>
       </div>
@@ -224,10 +218,10 @@ const mapQuery = encodeURIComponent(venue.address.replace(/\s*\(예시 주소\)$
 
   <dialog ref="photoDialog" class="photo-dialog" aria-label="갤러리 사진" @keydown.left="changePhoto(-1)" @keydown.right="changePhoto(1)">
     <form method="dialog"><button class="button" autofocus>닫기</button></form>
-    <img v-if="photos.length" :src="galleryPhotos[photoIndex].src" :alt="galleryPhotos[photoIndex].alt" loading="lazy">
-    <div v-if="galleryPhotos.length > 1" class="actions">
+    <img v-if="photos.length" :src="photos[photoIndex].src" :alt="photos[photoIndex].alt" loading="lazy">
+    <div v-if="photos.length > 1" class="actions">
       <button class="button" type="button" @click="changePhoto(-1)">이전</button>
-      <span aria-live="polite">{{ photoIndex + 1 }} / {{ galleryPhotos.length }}</span>
+      <span aria-live="polite">{{ photoIndex + 1 }} / {{ photos.length }}</span>
       <button class="button" type="button" @click="changePhoto(1)">다음</button>
     </div>
   </dialog>
