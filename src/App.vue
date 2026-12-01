@@ -231,7 +231,8 @@ function navigateSection(event) {
       <h2 id="gallery-title">우리의 순간</h2>
       <div id="gallery-photos" class="gallery">
         <button v-for="(photo, index) in visiblePhotos" :key="photo.src" type="button" @click="showPhoto(index)" :aria-label="photo.alt + ' 크게 보기'">
-          <img :src="photo.src" :alt="photo.alt" loading="lazy">
+          <img :src="photo.src" :alt="photo.alt" loading="lazy"
+            :style="photo.position && { objectPosition: `${photo.position[0]}% ${photo.position[1]}%` }">
         </button>
       </div>
       <button v-if="remainingPhotos" type="button" class="button gallery-toggle"

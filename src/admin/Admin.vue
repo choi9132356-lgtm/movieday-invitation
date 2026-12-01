@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import Invitation from '../App.vue'
+import PhotoPosition from './PhotoPosition.vue'
 import { bytesPerMiB, uploadLimitMiB } from '../upload-limit.js'
 import { accountSides, emptyAccounts } from '../accounts.js'
 import { invitationFromDraft } from '../invitations.js'
@@ -11,7 +12,7 @@ import './admin.css'
 function emptyDraft() {
   return { id: crypto.randomUUID(), groom: '', bride: '', date: '', time: '', venue: '',
     hall: '', address: '', greeting: '', subway: '', bus: '', parking: '', meal: '',
-    accounts: emptyAccounts(), photos: [], video: null, videoPoster: null }
+    accounts: emptyAccounts(), photos: [], photoPositions: [], video: null, videoPoster: null }
 }
 
 const draft = ref(emptyDraft())
@@ -59,7 +60,8 @@ onUnmounted(clearPreview)
 function openDraft(record = emptyDraft()) {
   const accounts = emptyAccounts()
   for (const { key } of accountSides) Object.assign(accounts[key], record.accounts?.[key])
-  draft.value = { ...record, accounts, photos: [...record.photos] }
+  draft.value = { ...record, accounts, photos: [...record.photos],
+    photoPositions: record.photos.map((_, index) => record.photoPositions?.[index] ?? [50, 50]) }
   managerLink.value = ''
   message.value = ''
   saveStatus.value = ''
@@ -68,7 +70,10 @@ function openDraft(record = emptyDraft()) {
 
 function addMedia(event, type) {
   const files = Array.from(event.target.files)
-  if (type === 'photos') draft.value.photos.push(...files)
+  if (type === 'photos') {
+    draft.value.photos.push(...files)
+    draft.value.photoPositions.push(...files.map(() => [50, 50]))
+  }
   if (type === 'video' || type === 'videoPoster') draft.value[type] = files[0] ?? draft.value[type]
   event.target.value = ''
 }
@@ -80,6 +85,14 @@ function movePhoto(index, offset) {
 
   const [photo] = photos.splice(index, 1)
   photos.splice(destination, 0, photo)
+  const positions = draft.value.photoPositions
+  const [position] = positions.splice(index, 1)
+  positions.splice(destination, 0, position)
+}
+
+function removePhoto(index) {
+  draft.value.photos.splice(index, 1)
+  draft.value.photoPositions.splice(index, 1)
 }
 
 function linkFor(id) {
@@ -124,7 +137,8 @@ async function save(publish = false) {
   saving.value = true
   saveStatus.value = publish ? '공개 내용 저장 중…' : '초안 저장 중…'
   try {
-    let record = { ...draft.value, photos: [...draft.value.photos], updatedAt: Date.now() }
+    let record = { ...draft.value, photos: [...draft.value.photos],
+      photoPositions: draft.value.photoPositions.map(position => [...position]), updatedAt: Date.now() }
     if (serverReady.value) {
       const { photos, video, videoPoster, ...details } = record
       const payload = new FormData()
@@ -275,8 +289,9 @@ async function showPreview() {
                     <div class="admin-photo-actions">
                       <button type="button" :disabled="index === 0" :aria-label="file.name + ' 위로 이동'" @click="movePhoto(index, -1)">위로</button>
                       <button type="button" :disabled="index === draft.photos.length - 1" :aria-label="file.name + ' 아래로 이동'" @click="movePhoto(index, 1)">아래로</button>
-                      <button type="button" :aria-label="file.name + ' 제거'" @click="draft.photos.splice(index, 1)">제거</button>
+                      <button type="button" :aria-label="file.name + ' 제거'" @click="removePhoto(index)">제거</button>
                     </div>
+                    <PhotoPosition :file="file" v-model="draft.photoPositions[index]" />
                   </li>
                 </ol>
               </div>

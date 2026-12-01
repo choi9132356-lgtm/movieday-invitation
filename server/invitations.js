@@ -137,6 +137,15 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
 
     const photos = form.getAll('photos')
     if (photos.length > 20) return json(res, 400, { error: '사진은 최대 20장까지 등록할 수 있습니다.' })
+    if (input.photoPositions !== undefined) {
+      const positions = input.photoPositions
+      if (!Array.isArray(positions) || positions.length !== photos.length || positions.some(position =>
+        !Array.isArray(position) || position.length !== 2 || position.some(value =>
+          !Number.isInteger(value) || value < 0 || value > 100))) {
+        return json(res, 400, { error: '사진 위치를 확인하고 다시 저장해 주세요.' })
+      }
+      draft.photoPositions = positions
+    }
     try {
       draft.photos = await Promise.all(photos.map(photo => readMedia(photo, 'image')))
     } catch (error) {
