@@ -13,7 +13,15 @@ const invitation = props.details ?? {
   ...JSON.parse(import.meta.env.VITE_INVITATION_DETAILS || '{}'),
 }
 const { couple, date, time, greeting, venue, video, photos } = invitation
-const accounts = computed(() => props.homeAccounts ? accountList(props.homeAccounts) : invitation.accounts || [])
+const offlineSample = !props.details && invitation.isSample && location.protocol === 'file:'
+const accounts = computed(() => {
+  if (props.homeAccounts) return accountList(props.homeAccounts)
+  if (offlineSample) return [
+    { side: '신랑 측', holder: couple.groom, bank: '예시 은행', number: '000-0000-0001' },
+    { side: '신부 측', holder: couple.bride, bank: '예시 은행', number: '000-0000-0002' },
+  ]
+  return invitation.accounts || []
+})
 const calendar = calendarDays(date)
 const dateLabel = weddingTime(date, time)
 const weekdays = ['일', '월', '화', '수', '목', '금', '토']
@@ -26,8 +34,29 @@ const shareUrl = invitationUrl(window.location.pathname, window.location.origin)
 const videoFailed = ref(false)
 const videoPlayer = ref()
 const videoStarted = ref(false)
-const fallbackVideoPoster = photos[0]?.src || ''
-const videoPoster = ref(video.poster || fallbackVideoPoster)
+const weddingArtwork = '/storybook/cherry-blossom-cover.jpg'
+const coverImage = video.poster || weddingArtwork
+const coverFailed = ref(false)
+const directions = [
+  { label: '지하철', icon: '🚇', text: venue.subway },
+  { label: '버스', icon: '🚌', text: venue.bus },
+  { label: '주차', icon: '🚘', text: venue.parking },
+].filter(item => item.text)
+const notices = [
+  { label: '식사 안내', text: venue.meal },
+  { label: '주차 안내', text: venue.parking },
+].filter(item => item.text)
+const noticeIndex = ref(0)
+const calendarFile = computed(() => {
+  const escape = value => value.replace(/[\\;,\n]/g, character => character === '\n' ? '\\n' : '\\' + character)
+  const start = new Date(date + 'T' + time + ':00+09:00').toISOString().replace(/[-:]/g, '').replace('.000', '')
+  const stamp = now.value.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
+  const event = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Movieday//Wedding//KO',
+    'BEGIN:VEVENT', 'UID:' + encodeURIComponent(shareUrl), 'DTSTAMP:' + stamp,
+    'DTSTART:' + start, 'SUMMARY:' + escape(title), 'LOCATION:' + escape(venue.address),
+    'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n')
+  return 'data:text/calendar;charset=utf-8,' + encodeURIComponent(event)
+})
 const status = ref('')
 const copyValue = ref('')
 const copyDialog = ref()
@@ -47,10 +76,6 @@ onUnmounted(() => {
   clearInterval(clock)
   clearTimeout(statusTimer)
 })
-
-function handlePosterError() {
-  videoPoster.value = videoPoster.value === fallbackVideoPoster ? '' : fallbackVideoPoster
-}
 
 async function playInvitation() {
   try {
@@ -111,46 +136,61 @@ function changePhoto(direction) {
 }
 
 const mapQuery = encodeURIComponent(venue.address.replace(/\s*\(예시 주소\)$/, ''))
+
+function navigateSection(event) {
+  if (!new URLSearchParams(location.hash.slice(1)).has('manage')) return
+  const link = event.target.closest('a[href^="#"]')
+  if (!link) return
+  const section = document.getElementById(link.hash.slice(1))
+  if (!section) return
+  event.preventDefault()
+  section.scrollIntoView()
+}
 </script>
 
 <template>
-  <header class="site-header">
-    <a class="wordmark" href="#cover" aria-label="청첩장 첫 화면">MOVIEDAY</a>
+  <header class="site-header" @click="navigateSection">
+    <a class="wordmark" href="#cover" :aria-label="couple.groom + ' · ' + couple.bride + ' 청첩장 첫 화면'">
+      <span>{{ couple.groom }} ♥ {{ couple.bride }}</span>
+    </a>
     <nav aria-label="청첩장 메뉴">
-      <a href="#schedule">예식 안내</a>
+      <a v-if="greeting.length" href="#greeting">인사말</a>
       <a v-if="photos.length" href="#gallery">갤러리</a>
       <a href="#location">오시는 길</a>
+      <a v-if="accounts.length" href="#accounts">마음</a>
+      <a v-if="invitationId || offlineSample || preview" href="#guestbook">방명록</a>
     </nav>
   </header>
 
   <main class="page">
     <section id="cover" class="cover" aria-labelledby="names">
+      <img class="storybook-cover" :src="coverFailed ? weddingArtwork : coverImage" :alt="title + ' 표지'" width="1122" height="1402" fetchpriority="high" @error.once="coverFailed = true">
       <div class="cover-text">
         <p class="eyebrow">THE WEDDING OF</p>
         <h1 id="names">{{ couple.groom }} <span>&amp;</span> {{ couple.bride }}</h1>
-        <p class="date-number">{{ date.replaceAll('-', ' . ') }}</p>
-        <p>{{ dateLabel }}<br>{{ venue.name }} · {{ venue.hall }}</p>
-        <a class="cover-link" href="#schedule">{{ countdown }} <span>예식 날짜</span></a>
+        <p class="cover-schedule"><strong>{{ dateLabel }}</strong><br>{{ venue.name }} · {{ venue.hall }}</p>
       </div>
-      <img v-if="photos.length" class="cover-photo" :src="photos[0].src" :alt="photos[0].alt" fetchpriority="high">
     </section>
 
-    <section v-if="greeting.length" class="section greeting" aria-labelledby="greeting-title">
-      <p class="eyebrow">INVITATION</p>
-      <h2 id="greeting-title">소중한 분들을 초대합니다</h2>
-      <p class="greeting-copy"><span v-for="line of greeting" :key="line">{{ line }}</span></p>
+    <section v-if="greeting.length" id="greeting" class="section greeting" aria-labelledby="greeting-title">
+      <div class="greeting-card">
+        <h2 id="greeting-title">우리의 작은 정원에 초대해요</h2>
+        <div class="greeting-divider" aria-hidden="true">♥</div>
+        <p class="greeting-copy"><span v-for="(line, index) of greeting" :key="index">{{ line }}</span></p>
+        <p class="greeting-names">{{ couple.groom }} <span>·</span> {{ couple.bride }}</p>
+      </div>
     </section>
 
-    <section class="section panel" aria-labelledby="video-title">
+    <section class="section film" aria-labelledby="video-title">
+      <img class="storybook-sticker" src="/storybook/kitten.png" alt="" loading="lazy">
       <p class="eyebrow">WEDDING FILM</p>
       <h2 id="video-title">영상으로 전하는 초대</h2>
       <div v-if="video.src && !videoFailed" class="video-frame">
         <video ref="videoPlayer" :src="video.src"
-          controls playsinline preload="metadata" @playing="videoStarted = true" @error="videoFailed = true">
+          controls playsinline preload="none" @playing="videoStarted = true" @error="videoFailed = true">
           브라우저에서 영상 재생을 지원하지 않습니다.
         </video>
-        <img v-if="videoPoster && !videoStarted" class="video-poster" :src="videoPoster" alt="" @error="handlePosterError">
-        <button v-if="videoPoster && !videoStarted" type="button" class="video-play" @click="playInvitation">
+        <button v-if="!videoStarted" type="button" class="video-play" @click="playInvitation">
           초대 영상 보기
         </button>
       </div>
@@ -158,6 +198,8 @@ const mapQuery = encodeURIComponent(venue.address.replace(/\s*\(예시 주소\)$
     </section>
 
     <section id="schedule" class="section" aria-labelledby="schedule-title">
+      <div class="calendar-card">
+      <img class="calendar-decoration" src="/storybook/calendar-garland.png" alt="" loading="lazy">
       <p class="eyebrow">SAVE THE DATE</p>
       <h2 id="schedule-title">예식 안내</h2>
       <p>{{ dateLabel }}<br>{{ venue.name }} · {{ venue.hall }}</p>
@@ -175,9 +217,12 @@ const mapQuery = encodeURIComponent(venue.address.replace(/\s*\(예시 주소\)$
         </tbody>
       </table>
       <p class="countdown">{{ countdown }}</p>
+      <a class="button calendar-download" :href="calendarFile" download="wedding.ics">캘린더에 추가</a>
+      </div>
     </section>
 
     <section v-if="photos.length" id="gallery" class="section" aria-labelledby="gallery-title">
+      <img class="storybook-sticker" src="/storybook/camera.png" alt="" loading="lazy">
       <p class="eyebrow">GALLERY</p>
       <h2 id="gallery-title">우리의 순간</h2>
       <div class="gallery">
@@ -191,34 +236,66 @@ const mapQuery = encodeURIComponent(venue.address.replace(/\s*\(예시 주소\)$
       <p class="eyebrow">LOCATION</p>
       <h2 id="location-title">오시는 길</h2>
       <p><strong>{{ venue.name }} · {{ venue.hall }}</strong><br>{{ venue.address }}</p>
+      <a class="venue-map" :href="'https://map.naver.com/p/search/' + mapQuery" target="_blank" rel="noopener noreferrer">
+        <span class="couple-pin" aria-hidden="true"><img src="/storybook/map-couple.jpg" alt="" loading="lazy"></span>
+        <span>네이버 지도에서 위치 보기</span>
+      </a>
       <div class="actions">
         <a class="button" :href="'https://map.naver.com/p/search/' + mapQuery" target="_blank" rel="noopener noreferrer">네이버 지도</a>
         <a class="button" :href="'https://map.kakao.com/link/search/' + mapQuery" target="_blank" rel="noopener noreferrer">카카오맵</a>
+        <button v-if="venue.address" class="button" type="button" @click="copy(venue.address, '주소')">주소 복사</button>
       </div>
+      <dl v-if="directions.length" class="direction-card">
+        <div v-for="item in directions" :key="item.label">
+          <dt><span aria-hidden="true">{{ item.icon }}</span> {{ item.label }}</dt>
+          <dd>{{ item.text }}</dd>
+        </div>
+      </dl>
     </section>
 
-    <section v-if="accounts.length" class="section" aria-labelledby="accounts-title">
+    <section v-if="notices.length" class="section notice" aria-labelledby="notice-title">
+      <img class="storybook-sticker" src="/storybook/envelope.png" alt="" loading="lazy">
+      <h2 id="notice-title">안내 사항</h2>
+      <div class="actions notice-buttons">
+        <button v-for="(item, index) in notices" :key="item.label" class="button" type="button"
+          :aria-pressed="noticeIndex === index" @click="noticeIndex = index">{{ item.label }}</button>
+      </div>
+      <p class="notice-copy">{{ notices[noticeIndex].text }}</p>
+    </section>
+
+    <section v-if="accounts.length" id="accounts" class="section" aria-labelledby="accounts-title">
       <p class="eyebrow">WITH LOVE</p>
       <h2 id="accounts-title">마음 전하실 곳</h2>
       <div class="accounts">
-        <details v-for="account in accounts" :key="account.side + account.number">
-          <summary>{{ account.side }} 계좌</summary>
-          <p>{{ account.bank }} {{ account.number }}<template v-if="account.holder"><br>예금주 {{ account.holder }}</template></p>
-          <button class="button" type="button" @click="copy(account.number, '계좌번호')">계좌번호 복사</button>
-        </details>
+        <section v-for="side in ['신랑', '신부'].filter(label => accounts.some(account => account.side.startsWith(label)))" :key="side" class="account-side" :class="{ 'account-bride': side === '신부' }">
+          <h3>{{ side }} 측</h3>
+          <div class="account-portrait" aria-hidden="true"><img :src="side === '신부' ? '/storybook/bride-portrait.jpg' : '/storybook/groom-portrait.jpg'" alt="" loading="lazy"></div>
+          <div class="account-cards">
+            <div v-for="account in accounts.filter(item => item.side.startsWith(side))" :key="account.side" class="account-card">
+              <p><strong>{{ account.holder || account.side }}</strong><br>{{ account.bank }}<br>{{ account.number }}</p>
+              <button class="button" type="button" @click="copy(account.number, '계좌번호')">복사</button>
+            </div>
+          </div>
+        </section>
       </div>
     </section>
 
-    <Guestbook v-if="invitationId" :invitation-id="invitationId" />
+    <Guestbook v-if="invitationId || offlineSample || preview" :invitation-id="invitationId" :sample="!invitationId" />
 
-    <footer class="section share" v-if="inviteIsOnline">
-      <h2>청첩장 공유</h2>
-      <div class="actions">
-        <button class="button gold" type="button" @click="share">링크 공유</button>
-        <button class="button" type="button" @click="openQr">QR 코드</button>
+    <footer class="share">
+      <div class="closing-scene">
+        <img src="/storybook/wedding-ending.jpg" alt="노을이 물든 벚꽃길을 손잡고 걷는 신랑과 신부" width="896" height="1120" loading="lazy">
+        <div class="closing-caption">
+          <p>함께 축하해 주셔서 감사합니다.</p>
+          <p class="closing-names">{{ couple.groom }} · {{ couple.bride }}</p>
+          <div v-if="inviteIsOnline" class="actions">
+            <button class="button" type="button" @click="share">링크 공유</button>
+            <button class="button" type="button" @click="openQr">QR 코드</button>
+          </div>
+        </div>
       </div>
       <p v-if="invitation.isSample" class="sample-note">확인용 미리보기입니다. 이름과 예식 정보는 예시입니다.</p>
-    </footer><p v-else-if="!preview" class="section sample-note">확인용 미리보기입니다. 이름과 예식 정보는 예시입니다.</p>
+    </footer>
   </main>
 
   <p class="toast" role="status" :class="{ visible: status }">{{ status }}</p>

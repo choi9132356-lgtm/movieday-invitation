@@ -10,7 +10,8 @@ import './admin.css'
 
 function emptyDraft() {
   return { id: crypto.randomUUID(), groom: '', bride: '', date: '', time: '', venue: '',
-    hall: '', address: '', greeting: '', accounts: emptyAccounts(), photos: [], video: null, videoPoster: null }
+    hall: '', address: '', greeting: '', subway: '', bus: '', parking: '', meal: '',
+    accounts: emptyAccounts(), photos: [], video: null, videoPoster: null }
 }
 
 const draft = ref(emptyDraft())
@@ -229,6 +230,15 @@ async function showPreview() {
               <label class="admin-wide">초대 문구<textarea v-model.trim="draft.greeting" rows="4" maxlength="1000"></textarea></label>
             </div>
           </fieldset>
+          <fieldset :disabled="busy || loading">
+            <legend>교통 및 예식 안내</legend>
+            <div class="admin-grid">
+              <label>지하철<textarea v-model.trim="draft.subway" rows="2" maxlength="300"></textarea></label>
+              <label>버스<textarea v-model.trim="draft.bus" rows="2" maxlength="300"></textarea></label>
+              <label>주차 안내<textarea v-model.trim="draft.parking" rows="3" maxlength="500"></textarea></label>
+              <label>식사 안내<textarea v-model.trim="draft.meal" rows="3" maxlength="500"></textarea></label>
+            </div>
+          </fieldset>
           <fieldset v-for="{ key, label } in accountSides" :key="key" :disabled="busy || loading">
             <legend>{{ label }} 계좌</legend>
             <div class="admin-grid">
@@ -259,7 +269,7 @@ async function showPreview() {
                   <span>{{ draft.video.name }}</span>
                   <button type="button" @click="draft.video = null">제거</button>
                 </div>
-                <label>영상 썸네일<input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" @change="addMedia($event, 'videoPoster')"></label>
+                <label>청첩장 표지 썸네일<input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" @change="addMedia($event, 'videoPoster')"></label>
                 <p class="admin-note">가로 16:9를 권장합니다. 비워 두면 첫 번째 웨딩 사진이 표시됩니다.</p>
                 <div v-if="draft.videoPoster" class="admin-files">
                   <span>{{ draft.videoPoster.name }}</span>

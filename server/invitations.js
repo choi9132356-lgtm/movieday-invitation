@@ -14,7 +14,8 @@ const publicPath = new RegExp(`^/api/invitations/(${idPattern})$`)
 const mediaPath = new RegExp(`^/api/(admin/)?media/(${idPattern})$`)
 const supportedTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'video/mp4'])
 const maxBody = uploadLimitMiB * bytesPerMiB
-const fields = { groom: 40, bride: 40, date: 10, time: 5, venue: 100, hall: 100, address: 200, greeting: 1000 }
+const fields = { groom: 40, bride: 40, date: 10, time: 5, venue: 100, hall: 100, address: 200, greeting: 1000,
+  subway: 300, bus: 300, parking: 500, meal: 500 }
 const hash = value => createHash('sha256').update(value).digest()
 
 function json(res, status, value) {
@@ -103,10 +104,11 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
     const input = JSON.parse(form.get('details'))
     const draft = { id, updatedAt: Date.now() }
     for (const [field, limit] of Object.entries(fields)) {
-      if (typeof input[field] !== 'string' || input[field].length > limit) {
+      const value = ['subway', 'bus', 'parking', 'meal'].includes(field) ? input[field] ?? '' : input[field]
+      if (typeof value !== 'string' || value.length > limit) {
         return json(res, 400, { error: '입력 항목을 확인해 주세요.' })
       }
-      draft[field] = input[field].trim()
+      draft[field] = value.trim()
     }
     try {
       draft.accounts = validatedAccounts(input.accounts)
