@@ -1,15 +1,29 @@
 import { createReadStream } from 'node:fs'
-import { stat } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { extname, resolve, sep } from 'node:path'
 import { invitationRoutes, sendRange } from './invitations.js'
 
+import { invitationHtml } from './invitation-html.js'
+
 const root = resolve('dist')
 const password = process.env.ADMIN_PASSWORD
-const route = invitationRoutes({ directory: process.env.DATA_DIR || '.invitation-data', password })
+const route = invitationRoutes({ directory: process.env.DATA_DIR || '.invitation-data', password, renderInvitationPage })
 const types = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.mp4': 'video/mp4',
+}
+
+async function renderInvitationPage(req, res, id, invitation) {
+  const template = await readFile(resolve(root, 'index.html'), 'utf8')
+  const html = invitationHtml(template, id, invitation)
+  res.writeHead(invitation ? 200 : 404, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Length': Buffer.byteLength(html),
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  })
+  res.end(req.method === 'HEAD' ? undefined : html)
 }
 
 async function staticPage(req, res) {
@@ -23,7 +37,7 @@ async function staticPage(req, res) {
     res.writeHead(405)
     return res.end()
   }
-  const appPage = path === '/' || admin || /^\/w\/[a-f0-9-]{36}\/?$/.test(path)
+  const appPage = path === '/' || admin
   const file = resolve(root, appPage ? 'index.html' : '.' + path)
   const info = file.startsWith(root + sep) && await stat(file).catch(() => null)
   if (!info?.isFile()) {

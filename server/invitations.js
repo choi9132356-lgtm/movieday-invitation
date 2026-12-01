@@ -9,6 +9,7 @@ import { downloadKeepsake } from './keepsake.js'
 const idPattern = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
 const draftPath = new RegExp(`^/api/admin/drafts/(${idPattern})$`)
 const keepsakePath = new RegExp(`^/api/admin/drafts/(${idPattern})/keepsake\\.zip$`)
+const invitationPagePath = new RegExp(`^/w/(${idPattern})/?$`)
 const publicPath = new RegExp(`^/api/invitations/(${idPattern})$`)
 const mediaPath = new RegExp(`^/api/(admin/)?media/(${idPattern})$`)
 const supportedTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'video/mp4'])
@@ -27,7 +28,7 @@ function validSchedule({ date, time }) {
     /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)
 }
 
-export function invitationRoutes({ directory, password }) {
+export function invitationRoutes({ directory, password, renderInvitationPage }) {
   mkdirSync(directory, { recursive: true })
   const databasePath = join(directory, 'invitations.sqlite')
   const db = new DatabaseSync(databasePath)
@@ -208,6 +209,11 @@ export function invitationRoutes({ directory, password }) {
         console.error(error)
         return json(res, 500, { error: '저장할 수 없습니다.' })
       }
+    }
+    const page = invitationPagePath.exec(path)
+    if (renderInvitationPage && page && ['GET', 'HEAD'].includes(req.method)) {
+      const id = page[1]
+      return renderInvitationPage(req, res, id, JSON.parse(record.get(id)?.published ?? null))
     }
     const published = publicPath.exec(path)
     if (req.method === 'GET' && published) {

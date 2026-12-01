@@ -12,6 +12,6 @@ WORKDIR /app
 COPY --from=build /app/dist ./dist
 COPY package.json ./
 COPY server ./server
-COPY src/accounts.js src/upload-limit.js ./src/
+COPY src/accounts.js src/upload-limit.js src/invitation-url.js ./src/
 ENV DATA_DIR=/data
 CMD ["node", "server/index.js"]
