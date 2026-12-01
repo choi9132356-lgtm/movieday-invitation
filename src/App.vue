@@ -26,7 +26,8 @@ const shareUrl = invitationUrl(window.location.pathname, window.location.origin)
 const videoFailed = ref(false)
 const videoPlayer = ref()
 const videoStarted = ref(false)
-const videoPoster = video.poster || photos[0]?.src
+const fallbackVideoPoster = photos[0]?.src || ''
+const videoPoster = ref(video.poster || fallbackVideoPoster)
 const status = ref('')
 const copyValue = ref('')
 const copyDialog = ref()
@@ -47,11 +48,16 @@ onUnmounted(() => {
   clearTimeout(statusTimer)
 })
 
+function handlePosterError() {
+  videoPoster.value = videoPoster.value === fallbackVideoPoster ? '' : fallbackVideoPoster
+}
+
 async function playInvitation() {
   try {
     await videoPlayer.value.play()
     videoPlayer.value.focus()
   } catch {
+    videoStarted.value = true
     announce('영상 아래의 재생 버튼을 눌러 주세요.')
   }
 }
@@ -139,10 +145,11 @@ const mapQuery = encodeURIComponent(venue.address.replace(/\s*\(예시 주소\)$
       <p class="eyebrow">WEDDING FILM</p>
       <h2 id="video-title">영상으로 전하는 초대</h2>
       <div v-if="video.src && !videoFailed" class="video-frame">
-        <video ref="videoPlayer" :src="video.src" :poster="videoPoster"
+        <video ref="videoPlayer" :src="video.src"
           controls playsinline preload="metadata" @playing="videoStarted = true" @error="videoFailed = true">
           브라우저에서 영상 재생을 지원하지 않습니다.
         </video>
+        <img v-if="videoPoster && !videoStarted" class="video-poster" :src="videoPoster" alt="" @error="handlePosterError">
         <button v-if="videoPoster && !videoStarted" type="button" class="video-play" @click="playInvitation">
           초대 영상 보기
         </button>
