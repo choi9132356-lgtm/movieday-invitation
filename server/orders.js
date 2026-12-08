@@ -200,7 +200,7 @@ export function customerLetter({ groom, bride, guestUrl, manageUrl }) {
       '하객에게 보내실 링크',
       guestUrl,
       '',
-      '신랑·신부만 사용하시는 댓글 관리 링크입니다. 다른 분에게는 전달하지 마세요.',
+      '청첩장 수정·방명록 관리 링크입니다. 다른 분에게는 전달하지 마세요.',
       manageUrl,
       '',
       '청첩장 페이지는 예식일로부터 6개월간 유지됩니다.',

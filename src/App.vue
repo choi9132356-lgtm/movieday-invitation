@@ -2,6 +2,8 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import QRCode from 'qrcode'
 import Guestbook from './Guestbook.vue'
+import CoupleEdit from './CoupleEdit.vue'
+import { invitationFromDraft } from './invitations.js'
 import { invitationUrl } from './invitation-url.js'
 import { accountList } from './accounts.js'
 import defaultInvitation from './data/invitation.json'
@@ -12,7 +14,12 @@ const invitation = props.details ?? {
   ...defaultInvitation,
   ...JSON.parse(import.meta.env.VITE_INVITATION_DETAILS || '{}'),
 }
-const { couple, date, time, greeting, venue, video, photos } = invitation
+const page = ref(invitation)
+const manageKey = new URLSearchParams(location.hash.slice(1)).get('manage') || ''
+const { couple, date, time, video } = invitation
+const greeting = computed(() => page.value.greeting)
+const venue = computed(() => page.value.venue)
+const photos = computed(() => page.value.photos)
 const offlineSample = !props.details && invitation.isSample && location.protocol === 'file:'
 const accounts = computed(() => {
   if (props.homeAccounts) return accountList(props.homeAccounts)
@@ -20,7 +27,7 @@ const accounts = computed(() => {
     { side: '신랑 측', holder: couple.groom, bank: '예시 은행', number: '000-0000-0001' },
     { side: '신부 측', holder: couple.bride, bank: '예시 은행', number: '000-0000-0002' },
   ]
-  return invitation.accounts || []
+  return page.value.accounts || []
 })
 const calendar = calendarDays(date)
 const dateLabel = weddingTime(date, time)
@@ -35,7 +42,7 @@ const videoFailed = ref(false)
 const videoPlayer = ref()
 const videoStarted = ref(false)
 const weddingArtwork = '/storybook/cherry-blossom-cover.jpg'
-const coverImage = invitation.cover || photos[0]?.src || video.poster || weddingArtwork
+const coverImage = invitation.cover || invitation.photos?.[0]?.src || video.poster || weddingArtwork
 const endingImage = invitation.ending || '/storybook/wedding-ending.jpg'
 const mapPinImage = invitation.mapPin || '/storybook/map-couple.jpg'
 const portraits = {
@@ -43,15 +50,15 @@ const portraits = {
   신부: invitation.bridePortrait || '/storybook/bride-portrait.jpg',
 }
 const coverFailed = ref(false)
-const directions = [
-  { label: '지하철', icon: '🚇', text: venue.subway },
-  { label: '버스', icon: '🚌', text: venue.bus },
-  { label: '주차', icon: '🚘', text: venue.parking },
-].filter(item => item.text)
-const notices = [
-  { label: '식사 안내', text: venue.meal },
-  { label: '주차 안내', text: venue.parking },
-].filter(item => item.text)
+const directions = computed(() => [
+  { label: '지하철', icon: '🚇', text: venue.value.subway },
+  { label: '버스', icon: '🚌', text: venue.value.bus },
+  { label: '주차', icon: '🚘', text: venue.value.parking },
+].filter(item => item.text))
+const notices = computed(() => [
+  { label: '식사 안내', text: venue.value.meal },
+  { label: '주차 안내', text: venue.value.parking },
+].filter(item => item.text))
 const noticeIndex = ref(0)
 const calendarFile = computed(() => {
   const escape = value => value.replace(/[\\;,\n]/g, character => character === '\n' ? '\\n' : '\\' + character)
@@ -59,7 +66,7 @@ const calendarFile = computed(() => {
   const stamp = now.value.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
   const event = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Movieday//Wedding//KO',
     'BEGIN:VEVENT', 'UID:' + encodeURIComponent(shareUrl), 'DTSTAMP:' + stamp,
-    'DTSTART:' + start, 'SUMMARY:' + escape(title), 'LOCATION:' + escape(venue.address),
+    'DTSTART:' + start, 'SUMMARY:' + escape(title), 'LOCATION:' + escape(venue.value.address),
     'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n')
   return 'data:text/calendar;charset=utf-8,' + encodeURIComponent(event)
 })
@@ -71,8 +78,8 @@ const qrDialog = ref()
 const photoIndex = ref(0)
 const initialPhotoCount = 9
 const galleryExpanded = ref(false)
-const remainingPhotos = Math.max(0, photos.length - initialPhotoCount)
-const visiblePhotos = computed(() => galleryExpanded.value ? photos : photos.slice(0, initialPhotoCount))
+const remainingPhotos = computed(() => Math.max(0, photos.value.length - initialPhotoCount))
+const visiblePhotos = computed(() => galleryExpanded.value ? photos.value : photos.value.slice(0, initialPhotoCount))
 const qrImage = ref('')
 const qrMessage = ref('')
 let clock
@@ -159,10 +166,19 @@ function swipeEnd(event) {
 }
 
 function changePhoto(direction) {
-  photoIndex.value = (photoIndex.value + direction + photos.length) % photos.length
+  photoIndex.value = (photoIndex.value + direction + photos.value.length) % photos.value.length
 }
 
-const mapQuery = encodeURIComponent(venue.address.replace(/\s*\(예시 주소\)$/, ''))
+async function refreshInvitation(message) {
+  if (!props.invitationId) return
+  const response = await fetch('/api/invitations/' + props.invitationId)
+  if (!response.ok) return
+  page.value = invitationFromDraft(await response.json(), file => '/api/media/' + file.id)
+  if (noticeIndex.value >= notices.value.length) noticeIndex.value = 0
+  announce(message || '청첩장에 반영했습니다.')
+}
+
+const mapQuery = computed(() => encodeURIComponent(venue.value.address.replace(/\s*\(예시 주소\)$/, '')))
 
 function navigateSection(event) {
   if (!new URLSearchParams(location.hash.slice(1)).has('manage')) return
@@ -322,6 +338,7 @@ function navigateSection(event) {
     </section>
 
     <Guestbook v-if="invitationId || offlineSample || preview" :invitation-id="invitationId" :sample="!invitationId" />
+    <CoupleEdit v-if="invitationId && manageKey" :invitation-id="invitationId" :manage-key="manageKey" @saved="refreshInvitation" />
 
     <footer class="share">
       <div class="closing-scene">
