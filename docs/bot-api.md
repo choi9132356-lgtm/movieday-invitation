@@ -45,7 +45,7 @@ curl -u "admin:$ADMIN_PASSWORD" \
 {"event":"draft_selected","orderId":"<uuid>","draftId":"<시안 파일 uuid>","changedAt":1710000000000}
 ```
 
-완성 후 고객의 무료 수정 1회.
+고객 화면에서는 수정을 신청할 수 없습니다. 관리자 또는 봇이 상태를 `revision_requested`로 바꾼 경우에만 아래 알림이 갑니다.
 
 ```json
 {"event":"revision_requested","orderId":"<uuid>","from":"completed","to":"revision_requested","changedAt":1710000000000,"note":"신랑 머리를 더 짧게"}

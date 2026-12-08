@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted } from 'vue'
 import { legalDocs, legalDraftNote } from '../legal.js'
+import ContactBlock from './ContactBlock.vue'
 import './order.css'
 
 const props = defineProps({ page: { type: String, required: true } })
@@ -22,6 +23,7 @@ onMounted(() => { document.title = doc.value.title + ' | 무비데이' })
         <h2>{{ section.heading }}</h2>
         <p v-for="(paragraph, index) in section.paragraphs" :key="index">{{ paragraph }}</p>
       </section>
+      <ContactBlock policy />
     </div>
   </div>
 </template>

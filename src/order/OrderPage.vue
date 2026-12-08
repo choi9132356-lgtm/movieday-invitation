@@ -1,7 +1,9 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { accountSides, emptyAccounts } from '../accounts.js'
-import { compileProfile, consentVersion, defaultGreeting, emptyProfileForm } from '../order-shared.js'
+import { compileProfile, consentVersion, defaultGreeting, emptyProfileForm, profileLimits } from '../order-shared.js'
+import { weddingTime } from '../wedding-date.js'
+import ContactBlock from './ContactBlock.vue'
 import './order.css'
 
 const people = [
@@ -24,6 +26,9 @@ const error = ref('')
 const submitError = ref(null)
 const sending = ref(false)
 const result = ref(null)
+const reviewDialog = ref(null)
+const confirmedExact = ref(false)
+const reviewWhen = computed(() => form.date && form.time ? weddingTime(form.date, form.time) : '')
 const urls = []
 
 const closed = computed(() => info.value && info.value.remainingToday <= 0)
@@ -51,6 +56,10 @@ function remember(list, files, limit) {
 function onGroomFaces(event) { remember(groomFaces, event.target.files, 4) }
 function onBrideFaces(event) { remember(brideFaces, event.target.files, 4) }
 function onGallery(event) { remember(gallery, event.target.files, 20) }
+
+function chars(value) {
+  return [...String(value || '')].length
+}
 
 function traitMeter(text) {
   const lines = String(text || '').split('\n')
@@ -151,6 +160,27 @@ async function submit() {
     await showError('약관, 개인정보, 환불 정책에 모두 동의해 주세요.', !form.terms ? 'terms' : !form.privacy ? 'privacy' : 'refund')
     return
   }
+  confirmedExact.value = false
+  reviewDialog.value?.showModal()
+}
+
+async function closeReview() {
+  confirmedExact.value = false
+  reviewDialog.value?.close()
+}
+
+async function sendOrder() {
+  if (!confirmedExact.value || sending.value) return
+  let profiles
+  try {
+    profiles = {
+      groom: compileProfile(form.profiles.groom, { required: true, who: '신랑' }),
+      bride: compileProfile(form.profiles.bride, { required: true, who: '신부' }),
+    }
+  } catch (cause) {
+    await showError(cause.message, profileField(cause.message))
+    return
+  }
   sending.value = true
   try {
     const payload = new FormData()
@@ -175,6 +205,7 @@ async function submit() {
     const body = await response.json().catch(() => null)
     if (!response.ok) throw new Error(body?.error || '신청을 저장하지 못했습니다.')
     result.value = body
+    reviewDialog.value?.close()
     window.scrollTo(0, 0)
   } catch (cause) {
     await showError(cause instanceof TypeError ? '신청을 저장하지 못했습니다. 연결을 확인해 주세요.' : cause.message, cause.message?.includes('사진') ? 'groom-photo' : '')
@@ -215,8 +246,15 @@ async function submit() {
       </template>
       <form v-else @submit.prevent="submit">
         <h1>애니메이션 청첩장 신청</h1>
-        <p class="order-lead">얼굴 사진으로 캐릭터를 만들고, 모바일 청첩장 링크를 제작합니다. 제작비는 {{ priceLabel }}이고, 입금을 확인한 뒤에 시작합니다.</p>
-        <p class="order-price">입금이 확인되면 시안 2장 중 하나를 고르고, 그 시안으로 청첩장이 자동으로 만들어집니다. 완성 후 무료 수정은 1회입니다.</p>
+        <p class="order-lead">얼굴 사진으로 캐릭터를 만들고, 모바일 청첩장 링크를 제작합니다. 제작비는 {{ priceLabel }}이고, 계좌이체로 입금한 뒤에 시작합니다.</p>
+        <ol class="order-steps" aria-label="진행 순서">
+          <li>내용 입력</li>
+          <li>내용 확인</li>
+          <li>계좌이체</li>
+          <li>시안 선택</li>
+          <li>완성</li>
+        </ol>
+        <p class="order-price">입금이 확인되면 시안 2장 중 하나를 고르고, 그 시안으로 청첩장과 초대 영상이 만들어집니다. 이름, 예식 일시, 예식장은 영상·자막·내레이션에 입력한 그대로 들어갑니다. 신청 후 입력 실수는 고칠 수 없고, 저희 실수로 잘못 나온 경우에만 다시 만듭니다. 걸리는 시간은 진행 화면의 상태로 안내합니다.</p>
         <p v-if="closed" class="order-error" role="status">오늘은 신청이 마감되었습니다. 내일 다시 신청해 주세요.</p>
         <p v-if="error" class="order-error" role="alert">{{ error }}</p>
 
@@ -224,9 +262,9 @@ async function submit() {
           <legend>{{ person.label }} 프로필 카드</legend>
           <p class="order-note">카드에 그대로 들어갑니다. 이름 10자, 직업 15자, 취미 1~3개(각 12자), 성격·특징은 줄바꿈으로 최대 3문장이고 한 문장은 40자까지입니다.</p>
           <div class="order-grid">
-            <label>{{ person.label }} 이름<input v-model.trim="form.profiles[person.key].name" required maxlength="10" :data-field="person.key + '-name'" :autocomplete="person.key === 'groom' ? 'name' : 'off'"></label>
-            <label>직업<input v-model.trim="form.profiles[person.key].job" required maxlength="15" :data-field="person.key + '-job'"></label>
-            <label v-for="index in 3" :key="index">취미 {{ index }} <span v-if="index > 1" class="order-note">선택</span>
+            <label>{{ person.label }} 이름 <span class="order-counter">{{ chars(form.profiles[person.key].name) }}/{{ profileLimits.name }}</span><input v-model.trim="form.profiles[person.key].name" required maxlength="10" :data-field="person.key + '-name'" :autocomplete="person.key === 'groom' ? 'name' : 'off'"></label>
+            <label>직업 <span class="order-counter">{{ chars(form.profiles[person.key].job) }}/{{ profileLimits.job }}</span><input v-model.trim="form.profiles[person.key].job" required maxlength="15" :data-field="person.key + '-job'"></label>
+            <label v-for="index in 3" :key="index">취미 {{ index }} <span class="order-counter">{{ chars(form.profiles[person.key].hobbies[index - 1]) }}/{{ profileLimits.hobby }}</span> <span v-if="index > 1" class="order-note">선택</span>
               <input v-model.trim="form.profiles[person.key].hobbies[index - 1]" :required="index === 1" maxlength="12" :data-field="index === 1 ? person.key + '-hobby' : undefined">
             </label>
             <label>성격·특징
@@ -243,8 +281,9 @@ async function submit() {
           <div class="order-grid">
             <label>예식 날짜<input v-model="form.date" data-field="date" type="date" required min="1900-01-01" max="9999-12-31"></label>
             <label>예식 시간 (한국 시간)<input v-model="form.time" data-field="time" type="time" required></label>
-            <label>예식장<input v-model.trim="form.venue" data-field="venue" required maxlength="100"></label>
-            <label>홀 · 층 <span class="order-note">선택</span><input v-model.trim="form.hall" maxlength="100"></label>
+            <label>예식장<input v-model.trim="form.venue" data-field="venue" required maxlength="100" placeholder="예: 무비데이 웨딩홀"></label>
+            <label>홀 · 층<input v-model.trim="form.hall" maxlength="100" placeholder="예: 1층 그랜드홀"></label>
+            <p class="order-note">예식장 이름과 홀·층은 영상 자막과 내레이션에 입력한 그대로 들어갑니다. 비어 있으면 그 칸은 빠집니다.</p>
             <label>주소<input v-model.trim="form.address" data-field="address" required maxlength="200" autocomplete="street-address"></label>
           </div>
         </fieldset>
@@ -298,7 +337,7 @@ async function submit() {
             <label>갤러리 사진 (선택, 최대 20장)
               <input type="file" accept="image/jpeg,image/png,image/webp" multiple @change="onGallery">
             </label>
-            <p class="order-note">얼굴이 잘 보이는 사진을 올려 주세요. 갤러리 사진은 청첩장에 실물 사진으로 들어갑니다. 얼굴 사진은 캐릭터를 만들 때만 쓰고 청첩장에 그대로 올리지 않습니다.</p>
+            <p class="order-note">정면에서 얼굴이 가리지 않은 사진을 올려 주세요. 한 장에 20MB 이하, JPEG·PNG·WebP. 얼굴 사진은 캐릭터를 만들 때만 쓰고 청첩장에 그대로 올리지 않습니다. 갤러리 사진은 청첩장에 실물 사진으로 들어갑니다.</p>
             <div v-if="gallery.length" class="order-files">
               <img v-for="item in gallery" :key="item.url" :src="item.url" :alt="item.name">
             </div>
@@ -318,12 +357,28 @@ async function submit() {
           <div class="order-grid">
             <label class="order-check"><input v-model="form.terms" data-field="terms" type="checkbox" required> <span><a href="/terms" target="_blank" rel="noopener">이용약관</a>을 읽었고 동의합니다.</span></label>
             <label class="order-check"><input v-model="form.privacy" data-field="privacy" type="checkbox" required> <span><a href="/privacy" target="_blank" rel="noopener">개인정보 처리방침</a>에 동의합니다. 얼굴 사진은 캐릭터 제작에 사용하며, 고객 사진과 생성 파일은 완성 또는 취소 후 30일, 청첩장 페이지는 예식일로부터 6개월 뒤 삭제될 수 있습니다.</span></label>
-            <label class="order-check"><input v-model="form.refund" data-field="refund" type="checkbox" required> <span><a href="/refund" target="_blank" rel="noopener">환불 정책</a>을 읽었고, 맞춤 제작이 시작된 뒤에는 청약철회가 제한되는 것에 동의합니다. 메인 이미지 무료 수정은 1회입니다.</span></label>
+            <label class="order-check"><input v-model="form.refund" data-field="refund" type="checkbox" required> <span><a href="/refund" target="_blank" rel="noopener">환불 정책</a>을 읽었고, 맞춤 제작이 시작된 뒤에는 청약철회가 제한되는 것에 동의합니다. 입력 실수는 다시 만들지 않습니다.</span></label>
           </div>
         </fieldset>
         <p v-if="error" ref="submitError" class="order-error order-error-submit" role="alert">{{ error }}</p>
-        <button class="order-submit" type="submit" :disabled="sending || closed">{{ sending ? '신청하는 중…' : '신청하고 입금 안내 보기' }}</button>
+        <button class="order-submit" type="submit" :disabled="sending || closed">내용 확인하고 신청</button>
       </form>
+      <ContactBlock :contacts="info?.contacts || null" policy />
+      <dialog ref="reviewDialog" class="order-review" @cancel.prevent="closeReview">
+        <h2>영상에 들어갈 내용</h2>
+        <p>아래 이름, 예식 일시, 예식장은 초대 영상의 자막과 내레이션에 입력하신 그대로 들어갑니다. 신청한 뒤에는 입력 실수로 이 글을 바꿀 수 없습니다. 결과가 저희 실수로 잘못 나온 경우에만 다시 만듭니다.</p>
+        <dl>
+          <dt>신랑</dt><dd>{{ form.profiles.groom.name }}</dd>
+          <dt>신부</dt><dd>{{ form.profiles.bride.name }}</dd>
+          <dt>예식 일시</dt><dd>{{ reviewWhen }}</dd>
+          <dt>예식장</dt><dd>{{ form.venue }}</dd>
+          <dt>홀 · 층</dt><dd>{{ form.hall || '입력 없음' }}</dd>
+        </dl>
+        <p v-if="error" class="order-error" role="alert">{{ error }}</p>
+        <label class="order-check"><input v-model="confirmedExact" type="checkbox"> <span>위 내용이 정확하고, 영상·자막·내레이션에 그대로 들어가는 것에 동의합니다.</span></label>
+        <button class="order-submit" type="button" :disabled="!confirmedExact || sending" @click="sendOrder">{{ sending ? '신청하는 중…' : '이 내용으로 신청하기' }}</button>
+        <button class="order-quiet" type="button" :disabled="sending" @click="closeReview">다시 수정</button>
+      </dialog>
     </div>
   </div>
 </template>
