@@ -244,8 +244,8 @@
 .page .venue-map { text-decoration: none; }
 .account-list p { margin: 0; }
 
-/* Two-cats sticker (white + black kittens, tails forming a heart) replacing the single kitten. */
-.film .cats-sticker { width: 9.5rem; height: auto; margin: 0 auto .9rem; }
+/* Gold rings above the wedding film heading. 900×316, kept wide and centered. */
+.film .rings-sticker { display: block; width: 76%; height: auto; margin: 0 auto .9rem; object-fit: contain; }
 
 .couple-edit-open {
   position: fixed; right: 1rem; bottom: 1rem; z-index: 20;
