@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { accountSides, emptyAccounts } from '../accounts.js'
 import { compileProfile, consentVersion, defaultGreeting, emptyProfileForm } from '../order-shared.js'
 import './order.css'
@@ -21,6 +21,7 @@ const groomFaces = ref([])
 const brideFaces = ref([])
 const gallery = ref([])
 const error = ref('')
+const submitError = ref(null)
 const sending = ref(false)
 const result = ref(null)
 const urls = []
@@ -51,6 +52,34 @@ function onGroomFaces(event) { remember(groomFaces, event.target.files, 4) }
 function onBrideFaces(event) { remember(brideFaces, event.target.files, 4) }
 function onGallery(event) { remember(gallery, event.target.files, 20) }
 
+function traitMeter(text) {
+  const lines = String(text || '').split('\n')
+  const filled = lines.map(line => line.trim()).filter(Boolean)
+  const longest = filled.reduce((max, line) => Math.max(max, [...line].length), 0)
+  return { count: filled.length, longest }
+}
+
+function profileField(message) {
+  const who = message.startsWith('신부') ? 'bride' : message.startsWith('신랑') ? 'groom' : ''
+  if (!who) return ''
+  if (message.includes('성격')) return who + '-traits'
+  if (message.includes('취미')) return who + '-hobby'
+  if (message.includes('직업')) return who + '-job'
+  if (message.includes('이름')) return who + '-name'
+  return ''
+}
+
+async function showError(message, field) {
+  error.value = message
+  document.querySelectorAll('.order-invalid').forEach(node => node.classList.remove('order-invalid'))
+  await nextTick()
+  submitError.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  const target = field && document.querySelector('[data-field="' + field + '"]')
+  if (!target) return
+  target.classList.add('order-invalid')
+  target.focus?.({ preventScroll: true })
+}
+
 async function prepareImage(file, maxEdge) {
   const allowed = /^(image\/jpeg|image\/png|image\/webp)$/.test(file.type) || /\.(jpe?g|png|webp)$/i.test(file.name)
   if (!allowed) throw new Error('JPEG, PNG, WebP 사진만 올릴 수 있어요.')
@@ -80,11 +109,15 @@ async function prepareImage(file, maxEdge) {
 async function submit() {
   error.value = ''
   if (closed.value) {
-    error.value = '오늘은 신청이 마감되었습니다. 내일 다시 신청해 주세요.'
+    await showError('오늘은 신청이 마감되었습니다. 내일 다시 신청해 주세요.')
     return
   }
-  if (!form.date || !form.time || !form.venue || !form.address || !form.email || !form.phone) {
-    error.value = '예식 일시, 예식장, 주소, 이메일, 전화번호를 입력해 주세요.'
+  const missingField = [
+    ['date', form.date], ['time', form.time], ['venue', form.venue],
+    ['address', form.address], ['email', form.email], ['phone', form.phone],
+  ].find(([, value]) => !value)?.[0]
+  if (missingField) {
+    await showError('예식 일시, 예식장, 주소, 이메일, 전화번호를 입력해 주세요.', missingField)
     return
   }
   let profiles
@@ -94,15 +127,15 @@ async function submit() {
       bride: compileProfile(form.profiles.bride, { required: true, who: '신부' }),
     }
   } catch (cause) {
-    error.value = cause.message
+    await showError(cause.message, profileField(cause.message))
     return
   }
   if (!groomFaces.value.length || !brideFaces.value.length) {
-    error.value = '신랑과 신부 얼굴 사진을 각각 1장 이상 올려 주세요.'
+    await showError('신랑과 신부 얼굴 사진을 각각 1장 이상 올려 주세요.', groomFaces.value.length ? 'bride-photo' : 'groom-photo')
     return
   }
   if (!form.terms || !form.privacy || !form.refund) {
-    error.value = '약관, 개인정보, 환불 정책에 모두 동의해 주세요.'
+    await showError('약관, 개인정보, 환불 정책에 모두 동의해 주세요.', !form.terms ? 'terms' : !form.privacy ? 'privacy' : 'refund')
     return
   }
   sending.value = true
@@ -131,7 +164,7 @@ async function submit() {
     result.value = body
     window.scrollTo(0, 0)
   } catch (cause) {
-    error.value = cause instanceof TypeError ? '신청을 저장하지 못했습니다. 연결을 확인해 주세요.' : cause.message
+    await showError(cause instanceof TypeError ? '신청을 저장하지 못했습니다. 연결을 확인해 주세요.' : cause.message, cause.message?.includes('사진') ? 'groom-photo' : '')
   } finally {
     sending.value = false
   }
@@ -173,13 +206,16 @@ async function submit() {
           <legend>{{ person.label }} 프로필 카드</legend>
           <p class="order-note">카드에 그대로 들어갑니다. 이름 10자, 직업 15자, 취미 1~3개(각 12자), 성격·특징은 줄바꿈으로 최대 3문장이고 한 문장은 40자까지입니다.</p>
           <div class="order-grid">
-            <label>{{ person.label }} 이름<input v-model.trim="form.profiles[person.key].name" required maxlength="10" :autocomplete="person.key === 'groom' ? 'name' : 'off'"></label>
-            <label>직업<input v-model.trim="form.profiles[person.key].job" required maxlength="15"></label>
+            <label>{{ person.label }} 이름<input v-model.trim="form.profiles[person.key].name" required maxlength="10" :data-field="person.key + '-name'" :autocomplete="person.key === 'groom' ? 'name' : 'off'"></label>
+            <label>직업<input v-model.trim="form.profiles[person.key].job" required maxlength="15" :data-field="person.key + '-job'"></label>
             <label v-for="index in 3" :key="index">취미 {{ index }} <span v-if="index > 1" class="order-note">선택</span>
-              <input v-model.trim="form.profiles[person.key].hobbies[index - 1]" :required="index === 1" maxlength="12">
+              <input v-model.trim="form.profiles[person.key].hobbies[index - 1]" :required="index === 1" maxlength="12" :data-field="index === 1 ? person.key + '-hobby' : undefined">
             </label>
             <label>성격·특징
-              <textarea v-model="form.profiles[person.key].traits" required rows="3" maxlength="150" placeholder="한 줄에 한 문장"></textarea>
+              <textarea v-model="form.profiles[person.key].traits" required rows="3" maxlength="150" placeholder="최대 3줄, 한 줄에 40자까지" :data-field="person.key + '-traits'"></textarea>
+              <span class="order-counter" :class="{ over: traitMeter(form.profiles[person.key].traits).count > 3 || traitMeter(form.profiles[person.key].traits).longest > 40 }">
+                최대 3줄, 한 줄에 40자까지 · {{ traitMeter(form.profiles[person.key].traits).count }}/3줄 · 가장 긴 줄 {{ traitMeter(form.profiles[person.key].traits).longest }}/40자
+              </span>
             </label>
           </div>
         </fieldset>
@@ -187,11 +223,11 @@ async function submit() {
         <fieldset :disabled="sending || closed">
           <legend>예식 정보</legend>
           <div class="order-grid">
-            <label>예식 날짜<input v-model="form.date" type="date" required min="1900-01-01" max="9999-12-31"></label>
-            <label>예식 시간 (한국 시간)<input v-model="form.time" type="time" required></label>
-            <label>예식장<input v-model.trim="form.venue" required maxlength="100"></label>
+            <label>예식 날짜<input v-model="form.date" data-field="date" type="date" required min="1900-01-01" max="9999-12-31"></label>
+            <label>예식 시간 (한국 시간)<input v-model="form.time" data-field="time" type="time" required></label>
+            <label>예식장<input v-model.trim="form.venue" data-field="venue" required maxlength="100"></label>
             <label>홀 · 층 <span class="order-note">선택</span><input v-model.trim="form.hall" maxlength="100"></label>
-            <label>주소<input v-model.trim="form.address" required maxlength="200" autocomplete="street-address"></label>
+            <label>주소<input v-model.trim="form.address" data-field="address" required maxlength="200" autocomplete="street-address"></label>
           </div>
         </fieldset>
 
@@ -230,13 +266,13 @@ async function submit() {
           <legend>사진</legend>
           <div class="order-grid">
             <label>신랑 얼굴 사진 (1~4장)
-              <input type="file" accept="image/jpeg,image/png,image/webp" multiple required @change="onGroomFaces">
+              <input data-field="groom-photo" type="file" accept="image/jpeg,image/png,image/webp" multiple required @change="onGroomFaces">
             </label>
             <div v-if="groomFaces.length" class="order-files">
               <img v-for="item in groomFaces" :key="item.url" :src="item.url" :alt="item.name">
             </div>
             <label>신부 얼굴 사진 (1~4장)
-              <input type="file" accept="image/jpeg,image/png,image/webp" multiple required @change="onBrideFaces">
+              <input data-field="bride-photo" type="file" accept="image/jpeg,image/png,image/webp" multiple required @change="onBrideFaces">
             </label>
             <div v-if="brideFaces.length" class="order-files">
               <img v-for="item in brideFaces" :key="item.url" :src="item.url" :alt="item.name">
@@ -254,19 +290,20 @@ async function submit() {
         <fieldset :disabled="sending || closed">
           <legend>연락처</legend>
           <div class="order-grid">
-            <label>이메일<input v-model.trim="form.email" type="email" required maxlength="120" autocomplete="email"></label>
-            <label>전화번호<input v-model.trim="form.phone" type="tel" required maxlength="30" autocomplete="tel"></label>
+            <label>이메일<input v-model.trim="form.email" data-field="email" type="email" required maxlength="120" autocomplete="email"></label>
+            <label>전화번호<input v-model.trim="form.phone" data-field="phone" type="tel" required maxlength="30" autocomplete="tel"></label>
           </div>
         </fieldset>
 
         <fieldset :disabled="sending || closed">
           <legend>동의</legend>
           <div class="order-grid">
-            <label class="order-check"><input v-model="form.terms" type="checkbox" required> <span><a href="/terms" target="_blank" rel="noopener">이용약관</a>을 읽었고 동의합니다.</span></label>
-            <label class="order-check"><input v-model="form.privacy" type="checkbox" required> <span><a href="/privacy" target="_blank" rel="noopener">개인정보 처리방침</a>에 동의합니다. 얼굴 사진은 캐릭터 제작에 사용하며, 고객 사진과 생성 파일은 완성 또는 취소 후 30일, 청첩장 페이지는 예식일로부터 6개월 뒤 삭제될 수 있습니다.</span></label>
-            <label class="order-check"><input v-model="form.refund" type="checkbox" required> <span><a href="/refund" target="_blank" rel="noopener">환불 정책</a>을 읽었고, 맞춤 제작이 시작된 뒤에는 청약철회가 제한되는 것에 동의합니다. 메인 이미지 무료 수정은 1회입니다.</span></label>
+            <label class="order-check"><input v-model="form.terms" data-field="terms" type="checkbox" required> <span><a href="/terms" target="_blank" rel="noopener">이용약관</a>을 읽었고 동의합니다.</span></label>
+            <label class="order-check"><input v-model="form.privacy" data-field="privacy" type="checkbox" required> <span><a href="/privacy" target="_blank" rel="noopener">개인정보 처리방침</a>에 동의합니다. 얼굴 사진은 캐릭터 제작에 사용하며, 고객 사진과 생성 파일은 완성 또는 취소 후 30일, 청첩장 페이지는 예식일로부터 6개월 뒤 삭제될 수 있습니다.</span></label>
+            <label class="order-check"><input v-model="form.refund" data-field="refund" type="checkbox" required> <span><a href="/refund" target="_blank" rel="noopener">환불 정책</a>을 읽었고, 맞춤 제작이 시작된 뒤에는 청약철회가 제한되는 것에 동의합니다. 메인 이미지 무료 수정은 1회입니다.</span></label>
           </div>
         </fieldset>
+        <p v-if="error" ref="submitError" class="order-error order-error-submit" role="alert">{{ error }}</p>
         <button class="order-submit" type="submit" :disabled="sending || closed">{{ sending ? '신청하는 중…' : '신청하고 입금 안내 보기' }}</button>
       </form>
     </div>
