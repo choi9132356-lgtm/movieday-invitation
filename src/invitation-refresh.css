@@ -232,3 +232,6 @@
 .video-poster { object-position: 50% 18%; }
 .page .venue-map { text-decoration: none; }
 .account-list p { margin: 0; }
+
+/* Two-cats sticker (white + black kittens, tails forming a heart) replacing the single kitten. */
+.film .cats-sticker { width: 9.5rem; height: auto; margin: 0 auto .9rem; }
