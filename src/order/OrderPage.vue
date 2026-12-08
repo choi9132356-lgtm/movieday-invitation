@@ -69,6 +69,19 @@ function profileField(message) {
   return ''
 }
 
+const copied = ref(false)
+const statusHref = computed(() => result.value?.statusPath ? new URL(result.value.statusPath, location.origin).href : '')
+
+async function copyStatus() {
+  if (!statusHref.value) return
+  try {
+    await navigator.clipboard.writeText(statusHref.value)
+    copied.value = true
+  } catch {
+    copied.value = false
+  }
+}
+
 async function showError(message, field) {
   error.value = message
   document.querySelectorAll('.order-invalid').forEach(node => node.classList.remove('order-invalid'))
@@ -176,7 +189,7 @@ async function submit() {
     <div class="order-wrap">
       <header>
         <a href="/">무비데이</a>
-        <a href="/order">청첩장 신청</a>
+        <a href="/order/lookup">주문 찾기</a>
       </header>
       <template v-if="result">
         <h1>신청이 접수되었습니다</h1>
@@ -191,8 +204,13 @@ async function submit() {
           </template>
           <p v-else>입금 계좌가 아직 설정되지 않았습니다. 주문번호는 발급되었으니 안내를 기다려 주세요.</p>
           <p v-if="result.greetingIsDefault" class="order-note">초대 문구를 비워 두셔서 기본 문구로 접수했습니다.</p>
-          <p v-if="result.statusPath"><a :href="result.statusPath">진행 상황 보기</a></p>
-          <p class="order-note">이 주소에서 시안을 고르고 완성된 청첩장 링크를 받습니다. 메일 발송이 설정된 경우 같은 주소가 이메일로도 갑니다.</p>
+          <h2>내 주문 다시 보기</h2>
+          <p v-if="result.statusPath"><a :href="result.statusPath">내 주문 다시 보기</a></p>
+          <p class="order-link-row">
+            <input :value="statusHref" readonly aria-label="진행 주소" @focus="$event.target.select()">
+            <button type="button" @click="copyStatus">{{ copied ? '복사했습니다' : '주소 복사' }}</button>
+          </p>
+          <p class="order-note">이 주소를 북마크해 두세요. 나중에 주문번호와 전화번호로도 <a href="/order/lookup">다시 찾을 수</a> 있습니다. 메일 발송이 설정된 경우 주문번호, 입금 계좌, 이 주소가 이메일로도 갑니다.</p>
         </section>
       </template>
       <form v-else @submit.prevent="submit">

@@ -440,7 +440,42 @@ test('customer mail sends only when SMTP is configured and the owner asks', asyn
     return Buffer.from(encoded, 'base64').toString('utf8')
   })
   assert.ok(decoded.some(text => text.includes('모바일 청첩장')))
-  assert.ok(decoded.some(text => text.includes('진행 상황')))
+  const receiptMail = decoded.find(text => text.includes('진행 상황'))
+  assert.ok(receiptMail)
+  assert.match(receiptMail, new RegExp(created.number))
+  assert.match(receiptMail, /000-0000-0000/)
+  assert.match(receiptMail, /\/order\/s\/[a-f0-9]{32}/)
+})
+
+test('a customer can find their order with the number and phone or email', async t => {
+  const { base } = await listen(t, { ORDER_LOOKUP_PER_HOUR: '4' })
+  const created = await (await fetch(base + '/api/orders', { method: 'POST', body: orderForm() })).json()
+  const phone = await (await fetch(base + '/api/orders/lookup', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ number: created.number.toLowerCase(), contact: '01012345678' }),
+  })).json()
+  assert.equal(phone.statusPath, created.statusPath)
+  const email = await (await fetch(base + '/api/orders/lookup', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ number: created.number, contact: 'GUEST@example.com' }),
+  })).json()
+  assert.equal(email.statusPath, created.statusPath)
+  const wrong = await fetch(base + '/api/orders/lookup', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ number: created.number, contact: '01099998888' }),
+  })
+  const missing = await fetch(base + '/api/orders/lookup', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ number: 'MD000101-AAAA', contact: 'guest@example.com' }),
+  })
+  assert.equal(wrong.status, 404)
+  assert.equal(missing.status, 404)
+  assert.equal((await wrong.json()).error, (await missing.json()).error)
+  const limited = await fetch(base + '/api/orders/lookup', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ number: created.number, contact: 'guest@example.com' }),
+  })
+  assert.equal(limited.status, 429)
 })
 
 test('status changes notify the bot without personal data', async t => {
