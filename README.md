@@ -79,7 +79,8 @@ pnpm preview
 - `ORDER_ATTEMPT_PER_HOUR` 잘못된 신청 포함 시도 상한. 없으면 30
 - `ORDER_LOOKUP_PER_HOUR` 주문 찾기 시도 상한. 없으면 10
 - 문의 채널은 `src/contacts.js` 한곳에서 바꿉니다. 배포 환경에서만 덮어쓰려면 `ORDER_INQUIRY_EMAIL`, `ORDER_INSTAGRAM_HANDLE`, `ORDER_KAKAO_OPENCHAT_URL`. 비우면 코드의 기본값(이메일, 인스타그램 DM, 카카오톡 오픈채팅)을 씁니다.
-- 접수 메일은 `ORDER_SMTP_HOST`와 `ORDER_MAIL_FROM`이 있을 때만 나갑니다. 포트는 `ORDER_SMTP_PORT`(없으면 587, `ORDER_SMTP_SECURE=1`이면 465). 로그인은 `ORDER_SMTP_USER`, `ORDER_SMTP_PASS`. 앱 비밀번호에 섞인 공백은 보내지 않습니다. 시작 로그에는 이 변수들의 값 없이 설정 여부만 나옵니다.
+- 고객 메일은 Gmail API(HTTPS)를 우선 사용합니다. Google Cloud에 등록할 리디렉션 URI는 `https://invite.movieday.co.kr/api/admin/gmail/callback`입니다. 다른 주소를 쓰려면 `PUBLIC_BASE_URL`을 그 주소로 맞춥니다. 클라이언트 파일과 갱신 토큰은 데이터 볼륨의 `gmail.json`(권한 600)에만 저장하고, API 응답과 로그에는 넣지 않습니다. 환경변수로 덮어쓰려면 `ORDER_GMAIL_CLIENT_ID`, `ORDER_GMAIL_CLIENT_SECRET`, `ORDER_GMAIL_REFRESH_TOKEN`입니다.
+- SMTP는 Gmail API를 쓰지 않을 때만 씁니다. `ORDER_SMTP_HOST`와 `ORDER_MAIL_FROM`이 있을 때입니다. 포트는 `ORDER_SMTP_PORT`(없으면 587, `ORDER_SMTP_SECURE=1`이면 465). 로그인은 `ORDER_SMTP_USER`, `ORDER_SMTP_PASS`. 앱 비밀번호에 섞인 공백은 보내지 않습니다. 시작 로그에는 변수 값 없이 설정 여부와 전송 경로만 나옵니다.
 - `ORDER_WEBHOOK_URL` 새 주문과 상태 변경 알림 주소. 선택
 - `ORDER_WEBHOOK_SECRET` 알림 본문 HMAC 비밀키. 주소가 있으면 필요합니다. 서명은 `X-Movieday-Signature`와 `X-Hub-Signature-256`에 같이 붙습니다.
 - `ORDER_SMTP_HOST`, `ORDER_SMTP_PORT`, `ORDER_SMTP_USER`, `ORDER_SMTP_PASS`, `ORDER_MAIL_FROM` 고객 메일. 전부 없어도 됩니다. `ORDER_SMTP_SECURE=1`이면 465 포트 TLS

@@ -1,5 +1,6 @@
 import { connect } from 'node:net'
 import { connect as connectTls } from 'node:tls'
+import { gmailSecretValues, gmailUsable, mailTransportFlags, sendViaGmail } from './gmail.js'
 
 export function mailSettings() {
   const host = process.env.ORDER_SMTP_HOST?.trim() || ''
@@ -106,7 +107,17 @@ function session(socket) {
   }
 }
 
-export async function sendMail({ to, subject, text }) {
+export function activeTransport() {
+  if (gmailUsable()) return 'gmail-api'
+  if (mailSettings().configured) return 'smtp'
+  return 'none'
+}
+
+export function canSendMail() {
+  return activeTransport() !== 'none'
+}
+
+async function sendViaSmtp({ to, subject, text }) {
   const settings = mailSettings()
   if (!settings.configured) {
     const error = new Error('메일이 설정되지 않았습니다.')
@@ -132,6 +143,11 @@ export async function sendMail({ to, subject, text }) {
   }
 }
 
+export async function sendMail(message) {
+  if (gmailUsable()) return sendViaGmail(message)
+  return sendViaSmtp(message)
+}
+
 const mailEnvNames = ['ORDER_SMTP_HOST', 'ORDER_SMTP_PORT', 'ORDER_SMTP_SECURE', 'ORDER_SMTP_USER', 'ORDER_SMTP_PASS', 'ORDER_MAIL_FROM']
 
 export function mailEnvPresence(env = process.env) {
@@ -140,6 +156,7 @@ export function mailEnvPresence(env = process.env) {
 
 export function logMailEnv() {
   console.log('메일 환경변수 설정 여부 ' + JSON.stringify(mailEnvPresence()))
+  console.log('메일 전송 경로 ' + JSON.stringify(mailTransportFlags(mailSettings().configured)))
 }
 
 export function mailFailureFields(error) {
@@ -148,7 +165,7 @@ export function mailFailureFields(error) {
     ? error.response
     : (error instanceof Error ? error.message : String(error ?? ''))
   response = String(response).replace(/\s+/g, ' ').trim()
-  const secrets = [settings.pass, String(process.env.ORDER_SMTP_PASS || '')].filter(value => value.length >= 4)
+  const secrets = [settings.pass, String(process.env.ORDER_SMTP_PASS || ''), ...gmailSecretValues()].filter(value => value && value.length >= 4)
   for (const secret of secrets) {
     response = response.split(secret).join('[redacted]')
     response = response.split(Buffer.from(secret).toString('base64')).join('[redacted]')
