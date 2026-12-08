@@ -5,7 +5,7 @@ export function mailSettings() {
   const host = process.env.ORDER_SMTP_HOST?.trim() || ''
   const from = process.env.ORDER_MAIL_FROM?.trim() || ''
   const user = process.env.ORDER_SMTP_USER || ''
-  const pass = process.env.ORDER_SMTP_PASS || ''
+  const pass = (process.env.ORDER_SMTP_PASS || '').replace(/\s+/g, '')
   const secure = process.env.ORDER_SMTP_SECURE === '1'
   const port = Number(process.env.ORDER_SMTP_PORT || (secure ? 465 : 587))
   return {
@@ -40,10 +40,14 @@ function openSocket(settings) {
     const smtp = session(socket)
     const timer = setTimeout(() => {
       socket.destroy()
-      reject(new Error('메일 서버 연결 시간이 초과되었습니다.'))
+      const error = new Error('메일 서버 연결 시간이 초과되었습니다.')
+      error.code = 'ETIMEDOUT'
+      error.command = 'connect'
+      reject(error)
     }, 10000)
     socket.once('error', error => {
       clearTimeout(timer)
+      if (!error.command) error.command = 'connect'
       reject(error)
     })
     socket.once(settings.secure ? 'secureConnect' : 'connect', () => {
@@ -60,10 +64,11 @@ function session(socket) {
     buffer += chunk
     pump()
   })
-  socket.on('error', error => {
+    socket.on('error', error => {
     if (!pending) return
     const current = pending
     pending = null
+    if (!error.command) error.command = current.command
     current.reject(error)
   })
 
@@ -76,21 +81,27 @@ function session(socket) {
     const current = pending
     pending = null
     const code = Number(reply.trim().split(/\r?\n/).pop().slice(0, 3))
-    if (code >= 400) current.reject(new Error(reply.trim()))
-    else current.resolve(reply)
+    if (code >= 400) {
+      const error = new Error(reply.trim())
+      error.code = 'ESMTP'
+      error.command = current.command
+      error.responseCode = code
+      error.response = reply.trim()
+      current.reject(error)
+    } else current.resolve(reply)
   }
 
-  function read() {
+  function read(command) {
     return new Promise((resolve, reject) => {
-      pending = { resolve, reject }
+      pending = { resolve, reject, command }
       pump()
     })
   }
 
   return {
-    async command(line) {
+    async command(line, command = '') {
       if (line !== undefined) socket.write(line + '\r\n')
-      return read()
+      return read(command)
     },
   }
 }
@@ -104,19 +115,53 @@ export async function sendMail({ to, subject, text }) {
   }
   const { socket, smtp } = await openSocket(settings)
   try {
-    await smtp.command()
-    await smtp.command('EHLO movieday.local')
+    await smtp.command(undefined, 'greeting')
+    await smtp.command('EHLO movieday.local', 'EHLO')
     if (settings.user) {
-      await smtp.command('AUTH LOGIN')
-      await smtp.command(Buffer.from(settings.user).toString('base64'))
-      await smtp.command(Buffer.from(settings.pass).toString('base64'))
+      await smtp.command('AUTH LOGIN', 'AUTH')
+      await smtp.command(Buffer.from(settings.user).toString('base64'), 'AUTH')
+      await smtp.command(Buffer.from(settings.pass).toString('base64'), 'AUTH')
     }
-    await smtp.command('MAIL FROM:<' + settings.from + '>')
-    await smtp.command('RCPT TO:<' + to + '>')
-    await smtp.command('DATA')
-    await smtp.command(messageBytes({ from: settings.from, to, subject, text }))
-    await smtp.command('QUIT')
+    await smtp.command('MAIL FROM:<' + settings.from + '>', 'MAIL FROM')
+    await smtp.command('RCPT TO:<' + to + '>', 'RCPT TO')
+    await smtp.command('DATA', 'DATA')
+    await smtp.command(messageBytes({ from: settings.from, to, subject, text }), 'DATA')
+    await smtp.command('QUIT', 'QUIT')
   } finally {
     socket.end()
   }
+}
+
+const mailEnvNames = ['ORDER_SMTP_HOST', 'ORDER_SMTP_PORT', 'ORDER_SMTP_SECURE', 'ORDER_SMTP_USER', 'ORDER_SMTP_PASS', 'ORDER_MAIL_FROM']
+
+export function mailEnvPresence(env = process.env) {
+  return Object.fromEntries(mailEnvNames.map(name => [name, Boolean(String(env[name] ?? '').trim())]))
+}
+
+export function logMailEnv() {
+  console.log('메일 환경변수 설정 여부 ' + JSON.stringify(mailEnvPresence()))
+}
+
+export function mailFailureFields(error) {
+  const settings = mailSettings()
+  let response = typeof error?.response === 'string' && error.response
+    ? error.response
+    : (error instanceof Error ? error.message : String(error ?? ''))
+  response = String(response).replace(/\s+/g, ' ').trim()
+  const secrets = [settings.pass, String(process.env.ORDER_SMTP_PASS || '')].filter(value => value.length >= 4)
+  for (const secret of secrets) {
+    response = response.split(secret).join('[redacted]')
+    response = response.split(Buffer.from(secret).toString('base64')).join('[redacted]')
+  }
+  return {
+    code: error?.code ? String(error.code) : '',
+    command: error?.command ? String(error.command).slice(0, 40) : '',
+    responseCode: Number.isInteger(error?.responseCode) ? error.responseCode : '',
+    response: response.slice(0, 150),
+  }
+}
+
+export function logMailFailure(error) {
+  const fields = mailFailureFields(error)
+  console.error('고객 메일을 보내지 못했습니다.', fields.code, fields.command, fields.responseCode, fields.response)
 }

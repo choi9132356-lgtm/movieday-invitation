@@ -5,6 +5,9 @@ import { extname, resolve, sep } from 'node:path'
 import { invitationRoutes, sendRange } from './invitations.js'
 
 import { invitationHtml } from './invitation-html.js'
+import { logMailEnv } from './mail.js'
+
+logMailEnv()
 
 const root = resolve('dist')
 const password = process.env.ADMIN_PASSWORD
