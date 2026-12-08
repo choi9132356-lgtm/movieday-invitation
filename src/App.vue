@@ -86,6 +86,16 @@ let clock
 let statusTimer
 
 let revealer
+let sectionSpy
+const activeSection = ref('cover')
+const navItems = computed(() => [
+  { id: 'greeting', label: '인사말', show: greeting.value.length > 0 },
+  { id: 'film', label: '영상', show: true },
+  { id: 'gallery', label: '갤러리', show: photos.value.length > 0 },
+  { id: 'location', label: '오시는 길', show: true },
+  { id: 'accounts', label: '마음', show: accounts.value.length > 0 },
+  { id: 'guestbook', label: '방명록', show: Boolean(props.invitationId || offlineSample || props.preview) },
+].filter(item => item.show))
 onMounted(() => {
   if (!props.preview) document.title = title + ' | 무비데이'
   clock = setInterval(() => { now.value = new Date() }, 1000)
@@ -97,9 +107,16 @@ onMounted(() => {
     }), { threshold: .05, rootMargin: '0px 0px -6% 0px' })
     document.querySelectorAll('.page .section').forEach(section => revealer.observe(section))
   }
+  sectionSpy = new IntersectionObserver(entries => {
+    const visible = entries.filter(entry => entry.isIntersecting)
+      .sort((left, right) => right.intersectionRatio - left.intersectionRatio)[0]
+    if (visible) activeSection.value = visible.target.id
+  }, { rootMargin: '-40% 0px -45% 0px', threshold: [0.15, 0.4, 0.7] })
+  document.querySelectorAll('.page section[id]').forEach(section => sectionSpy.observe(section))
 })
 onUnmounted(() => {
   revealer?.disconnect()
+  sectionSpy?.disconnect()
   clearInterval(clock)
   clearTimeout(statusTimer)
 })
@@ -181,13 +198,14 @@ async function refreshInvitation(message) {
 const mapQuery = computed(() => encodeURIComponent(venue.value.address.replace(/\s*\(예시 주소\)$/, '')))
 
 function navigateSection(event) {
-  if (!new URLSearchParams(location.hash.slice(1)).has('manage')) return
   const link = event.target.closest('a[href^="#"]')
-  if (!link) return
-  const section = document.getElementById(link.hash.slice(1))
+  if (!link || !event.currentTarget.contains(link)) return
+  const section = document.getElementById(link.getAttribute('href').slice(1))
   if (!section) return
   event.preventDefault()
-  section.scrollIntoView()
+  const header = event.currentTarget.getBoundingClientRect().height
+  const top = section.getBoundingClientRect().top + window.scrollY - header - 8
+  window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' })
 }
 </script>
 
@@ -197,10 +215,7 @@ function navigateSection(event) {
       <span>{{ couple.groom }} ♥ {{ couple.bride }}</span>
     </a>
     <nav aria-label="청첩장 메뉴">
-      <a v-if="photos.length" href="#gallery">갤러리</a>
-      <a href="#location">오시는 길</a>
-      <a v-if="accounts.length" href="#accounts">마음</a>
-      <a v-if="invitationId || offlineSample || preview" href="#guestbook">방명록</a>
+      <a v-for="item in navItems" :key="item.id" :href="'#' + item.id" :class="{ active: activeSection === item.id }" :aria-current="activeSection === item.id ? 'true' : undefined">{{ item.label }}</a>
     </nav>
   </header>
 
@@ -223,7 +238,7 @@ function navigateSection(event) {
       </div>
     </section>
 
-    <section class="section film" aria-labelledby="video-title">
+    <section id="film" class="section film" aria-labelledby="video-title">
       <img class="storybook-sticker cats-sticker" src="/storybook/cats-heart.webp" alt="" loading="lazy">
       <p class="eyebrow">WEDDING FILM</p>
       <h2 id="video-title">영상으로 전하는 초대</h2>
