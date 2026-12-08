@@ -6,6 +6,7 @@
   font-size: 16px;
 }
 .admin-bar { display: flex; align-items: center; gap: 1rem; padding: 1rem clamp(1rem, 4vw, 3rem); background: #183629; color: #fff; }
+.admin-bar a { color: #fff; margin-left: auto; font-weight: 700; }
 .admin-bar strong { font-size: 1.2rem; }
 .admin-layout { display: grid; grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr); gap: 1.5rem; max-width: 74rem; margin: auto; padding: clamp(1rem, 4vw, 2.5rem); align-items: start; }
 .admin-side, .admin-main { background: #fff; border: 1px solid #d9dfd7; border-radius: 1rem; padding: clamp(1rem, 3vw, 2rem); }
@@ -64,3 +65,28 @@ dialog.admin-preview { width: min(100% - 1.5rem, 30rem); max-height: 90dvh; max-
 .admin-share-row .admin-note { margin: 0; }
 
 .admin .admin-danger { margin-right: auto; color: #922b29; border-color: #c48685; }
+.admin select { width: 100%; min-height: 2.75rem; border: 1px solid #aebbb1; border-radius: .5rem; background: #fff; font: inherit; padding: .5rem .7rem; }
+.order-filters { display: flex; flex-wrap: wrap; gap: .35rem; margin: .8rem 0; }
+.order-filters button { min-height: 2.2rem; padding: .2rem .55rem; }
+.order-facts { display: grid; gap: .45rem; margin: 0; }
+.order-facts div { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: .4rem; }
+.order-facts dt { color: #4d5d53; }
+.order-facts dd { margin: 0; white-space: pre-wrap; }
+.order-copy { white-space: pre-wrap; }
+.order-accounts { padding-left: 1.1rem; }
+.order-photos { display: flex; flex-wrap: wrap; gap: .6rem; }
+.order-photos figure { width: 6.5rem; margin: 0; }
+.order-photos img { width: 6.5rem; height: 6.5rem; object-fit: cover; border-radius: .4rem; background: #e7eee8; }
+.order-photos figcaption { font-size: .75rem; }
+.order-mail textarea { width: 100%; }
+.order-webhook { margin: 0; padding-left: 1.1rem; }
+.order-webhook-fail { color: #922b29; font-weight: 700; }
+.profile-sheets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
+.profile-sheets article { border: 1px solid #d8bd94; border-radius: 1rem; padding: .9rem 1rem; background: #fffaf1; }
+.profile-sheet-role { margin: 0; color: #805b2e; font-size: .8rem; }
+.profile-sheets h3 { margin: .15rem 0 .6rem; font-size: 1.25rem; }
+.profile-sheets span { display: block; color: #805b2e; font-size: .75rem; }
+.profile-sheets ul { margin: .2rem 0 .6rem; padding-left: 1.1rem; }
+@media (max-width: 680px) {
+  .profile-sheets, .order-facts div { grid-template-columns: minmax(0, 1fr); }
+}

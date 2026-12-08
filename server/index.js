@@ -28,7 +28,7 @@ async function renderInvitationPage(req, res, id, invitation) {
 
 async function staticPage(req, res) {
   const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname)
-  const admin = /^\/admin\/?$/.test(path)
+  const admin = /^\/admin(?:\/orders)?\/?$/.test(path)
   if (admin && !password) {
     res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' })
     return res.end('관리자 비밀번호 설정이 필요합니다.')
@@ -37,7 +37,9 @@ async function staticPage(req, res) {
     res.writeHead(405)
     return res.end()
   }
-  const appPage = path === '/' || admin
+  const normalized = path.length > 1 ? path.replace(/\/$/, '') : path
+  const appPage = ['/', '/order', '/terms', '/privacy', '/refund'].includes(normalized) || admin
+    || /^\/order\/s\/[a-f0-9]{32}$/.test(normalized)
   const file = resolve(root, appPage ? 'index.html' : '.' + path)
   const info = file.startsWith(root + sep) && await stat(file).catch(() => null)
   if (!info?.isFile()) {

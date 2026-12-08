@@ -3,20 +3,27 @@ import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue
 import Invitation from '../App.vue'
 import PhotoPosition from './PhotoPosition.vue'
 import { bytesPerMiB, uploadLimitMiB } from '../upload-limit.js'
+import { compileProfile, emptyProfileForm, profileFormFromStored } from '../order-shared.js'
 import { accountSides, emptyAccounts } from '../accounts.js'
 import { invitationFromDraft } from '../invitations.js'
 import { invitationUrl } from '../invitation-url.js'
 import { deleteLocalDraft, readDrafts, saveDraft } from './drafts.js'
 import './admin.css'
 
+const singleMedia = ['video', 'videoPoster', 'cover', 'ending', 'mapPin', 'groomPortrait', 'bridePortrait',
+  'groomProfileVideo', 'brideProfileVideo', 'groomProfileImage', 'brideProfileImage']
+
 function emptyDraft() {
   return { id: crypto.randomUUID(), groom: '', bride: '', date: '', time: '', venue: '',
     hall: '', address: '', greeting: '', subway: '', bus: '', parking: '', meal: '',
-    accounts: emptyAccounts(), photos: [], photoPositions: [], video: null, videoPoster: null }
+    accounts: emptyAccounts(),
+    profiles: { groom: emptyProfileForm(), bride: emptyProfileForm() },
+    photos: [], photoPositions: [],
+    ...Object.fromEntries(singleMedia.map(key => [key, null])) }
 }
 
 const draft = ref(emptyDraft())
-const attachmentBytes = computed(() => [...draft.value.photos, draft.value.video, draft.value.videoPoster]
+const attachmentBytes = computed(() => [...draft.value.photos, ...singleMedia.map(key => draft.value[key])]
   .reduce((total, file) => total + (file instanceof File ? file.size : 0), 0))
 const attachmentSize = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 })
 const drafts = shallowRef([])
@@ -48,7 +55,10 @@ onMounted(async () => {
     const localDrafts = await readDrafts().catch(() => [])
     for (const item of localDrafts) localDraftIds.add(item.id)
     drafts.value = [...serverDrafts, ...localDrafts.filter(item => !serverDrafts.some(remote => remote.id === item.id))]
-    if (drafts.value.length) openDraft(drafts.value[0])
+    const requested = new URLSearchParams(location.search).get('draft')
+    const requestedDraft = requested && drafts.value.find(item => item.id === requested)
+    if (requestedDraft) openDraft(requestedDraft)
+    else if (drafts.value.length) openDraft(drafts.value[0])
   } catch {
     message.value = '초안을 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.'
   } finally {
@@ -60,8 +70,10 @@ onUnmounted(clearPreview)
 function openDraft(record = emptyDraft()) {
   const accounts = emptyAccounts()
   for (const { key } of accountSides) Object.assign(accounts[key], record.accounts?.[key])
-  draft.value = { ...record, accounts, photos: [...record.photos],
-    photoPositions: record.photos.map((_, index) => record.photoPositions?.[index] ?? [50, 50]) }
+  draft.value = { ...emptyDraft(), ...record, accounts,
+    profiles: { groom: profileFormFromStored(record.profiles?.groom), bride: profileFormFromStored(record.profiles?.bride) },
+    photos: [...(record.photos || [])],
+    photoPositions: (record.photos || []).map((_, index) => record.photoPositions?.[index] ?? [50, 50]) }
   managerLink.value = ''
   message.value = ''
   saveStatus.value = ''
@@ -73,8 +85,7 @@ function addMedia(event, type) {
   if (type === 'photos') {
     draft.value.photos.push(...files)
     draft.value.photoPositions.push(...files.map(() => [50, 50]))
-  }
-  if (type === 'video' || type === 'videoPoster') draft.value[type] = files[0] ?? draft.value[type]
+  } else if (files[0]) draft.value[type] = files[0]
   event.target.value = ''
 }
 
@@ -137,17 +148,22 @@ async function save(publish = false) {
   saving.value = true
   saveStatus.value = publish ? '공개 내용 저장 중…' : '초안 저장 중…'
   try {
-    let record = { ...draft.value, photos: [...draft.value.photos],
+    let record = { ...draft.value,
+      profiles: {
+        groom: compileProfile(draft.value.profiles.groom, { required: false, who: '신랑' }),
+        bride: compileProfile(draft.value.profiles.bride, { required: false, who: '신부' }),
+      },
+      photos: [...draft.value.photos],
       photoPositions: draft.value.photoPositions.map(position => [...position]), updatedAt: Date.now() }
     if (serverReady.value) {
-      const { photos, video, videoPoster, ...details } = record
+      const details = { ...record }
+      for (const key of ['photos', ...singleMedia]) delete details[key]
       const payload = new FormData()
       const mediaPart = file => file instanceof File ? file : JSON.stringify(file)
       payload.set('details', JSON.stringify(details))
       payload.set('publish', String(publish))
-      for (const photo of photos) payload.append('photos', mediaPart(photo))
-      if (video) payload.set('video', mediaPart(video))
-      payload.set('videoPoster', videoPoster ? mediaPart(videoPoster) : '')
+      for (const photo of record.photos) payload.append('photos', mediaPart(photo))
+      for (const key of singleMedia) payload.set(key, record[key] ? mediaPart(record[key]) : '')
       const response = await fetch('/api/admin/drafts/' + record.id, { method: 'PUT', body: payload })
       const result = await response.json().catch(() => null)
       if (!response.ok) {
@@ -228,6 +244,7 @@ async function showPreview() {
     <header class="admin-bar">
       <strong>무비데이</strong>
       <span>청첩장 관리</span>
+      <a href="/admin/orders">주문</a>
     </header>
     <div class="admin-layout">
       <aside class="admin-side">
@@ -282,7 +299,7 @@ async function showPreview() {
             <div class="admin-grid">
               <div>
                 <label>웨딩 사진<input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" multiple @change="addMedia($event, 'photos')"></label>
-                <p class="admin-note">위로·아래로 버튼으로 순서를 바꿀 수 있습니다. 첫 번째 사진이 표지에 사용됩니다.</p>
+                <p class="admin-note">위로·아래로 버튼으로 순서를 바꿀 수 있습니다. 표지를 따로 올리지 않으면 첫 번째 사진이 표지에 사용됩니다.</p>
                 <ol v-if="draft.photos.length" class="admin-files admin-photo-list">
                   <li v-for="(file, index) in draft.photos" :key="index">
                     <span>{{ file.name }}</span>
@@ -296,6 +313,12 @@ async function showPreview() {
                 </ol>
               </div>
               <div>
+                <label>표지 이미지<input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" @change="addMedia($event, 'cover')"></label>
+                <p class="admin-note">비워 두면 첫 번째 웨딩 사진이 표지가 됩니다.</p>
+                <div v-if="draft.cover" class="admin-files">
+                  <span>{{ draft.cover.name }}</span>
+                  <button type="button" @click="draft.cover = null">표지 제거</button>
+                </div>
                 <label>초대 영상 (MP4)<input type="file" accept="video/mp4,.mp4" @change="addMedia($event, 'video')"></label>
                 <div v-if="draft.video" class="admin-files">
                   <span>{{ draft.video.name }}</span>
@@ -306,6 +329,61 @@ async function showPreview() {
                 <div v-if="draft.videoPoster" class="admin-files">
                   <span>{{ draft.videoPoster.name }}</span>
                   <button type="button" @click="draft.videoPoster = null">썸네일 제거</button>
+                </div>
+              </div>
+            </div>
+          </fieldset>
+          <fieldset :disabled="busy || loading">
+            <legend>청첩장별 이미지</legend>
+            <p class="admin-note">비워 두면 샘플 이미지가 그대로 표시됩니다. 엔딩 컷, 지도 핀, 신랑·신부 원형 초상을 이 청첩장에만 넣을 수 있습니다.</p>
+            <div class="admin-grid">
+              <div v-for="item in [
+                ['ending', '엔딩 컷'],
+                ['mapPin', '지도 핀'],
+                ['groomPortrait', '신랑 원형 초상'],
+                ['bridePortrait', '신부 원형 초상'],
+              ]" :key="item[0]">
+                <label>{{ item[1] }}<input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" @change="addMedia($event, item[0])"></label>
+                <div v-if="draft[item[0]]" class="admin-files">
+                  <span>{{ draft[item[0]].name }}</span>
+                  <button type="button" @click="draft[item[0]] = null">제거</button>
+                </div>
+              </div>
+            </div>
+          </fieldset>
+          <fieldset :disabled="busy || loading">
+            <legend>신랑·신부 소개</legend>
+            <p class="admin-note">프로필 카드에 들어가는 문구입니다. 비워 두면 소개 글은 표시하지 않습니다. 이름 10자, 직업 15자, 취미 1~3개(각 12자), 성격·특징은 줄바꿈으로 최대 3문장(문장당 40자)입니다.</p>
+            <div class="admin-grid">
+              <div v-for="side in [{ key: 'groom', label: '신랑' }, { key: 'bride', label: '신부' }]" :key="side.key" class="order-account">
+                <h3>{{ side.label }}</h3>
+                <label>카드 이름<input v-model.trim="draft.profiles[side.key].name" maxlength="10"></label>
+                <label>직업<input v-model.trim="draft.profiles[side.key].job" maxlength="15"></label>
+                <label v-for="index in 3" :key="index">취미 {{ index }}<input v-model.trim="draft.profiles[side.key].hobbies[index - 1]" maxlength="12"></label>
+                <label>성격·특징<textarea v-model="draft.profiles[side.key].traits" rows="3" maxlength="150" placeholder="한 줄에 한 문장"></textarea></label>
+              </div>
+              <div>
+                <label>신랑 소개 영상<input type="file" accept="video/mp4,.mp4" @change="addMedia($event, 'groomProfileVideo')"></label>
+                <div v-if="draft.groomProfileVideo" class="admin-files">
+                  <span>{{ draft.groomProfileVideo.name }}</span>
+                  <button type="button" @click="draft.groomProfileVideo = null">제거</button>
+                </div>
+                <label>신랑 프로필 카드<input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" @change="addMedia($event, 'groomProfileImage')"></label>
+                <div v-if="draft.groomProfileImage" class="admin-files">
+                  <span>{{ draft.groomProfileImage.name }}</span>
+                  <button type="button" @click="draft.groomProfileImage = null">제거</button>
+                </div>
+              </div>
+              <div>
+                <label>신부 소개 영상<input type="file" accept="video/mp4,.mp4" @change="addMedia($event, 'brideProfileVideo')"></label>
+                <div v-if="draft.brideProfileVideo" class="admin-files">
+                  <span>{{ draft.brideProfileVideo.name }}</span>
+                  <button type="button" @click="draft.brideProfileVideo = null">제거</button>
+                </div>
+                <label>신부 프로필 카드<input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" @change="addMedia($event, 'brideProfileImage')"></label>
+                <div v-if="draft.brideProfileImage" class="admin-files">
+                  <span>{{ draft.brideProfileImage.name }}</span>
+                  <button type="button" @click="draft.brideProfileImage = null">제거</button>
                 </div>
               </div>
             </div>

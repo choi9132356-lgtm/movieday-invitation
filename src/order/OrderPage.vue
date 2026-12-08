@@ -1,0 +1,274 @@
+<script setup>
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { accountSides, emptyAccounts } from '../accounts.js'
+import { compileProfile, consentVersion, defaultGreeting, emptyProfileForm } from '../order-shared.js'
+import './order.css'
+
+const people = [
+  { key: 'groom', label: '신랑' },
+  { key: 'bride', label: '신부' },
+]
+const form = reactive({
+  profiles: { groom: emptyProfileForm(), bride: emptyProfileForm() },
+  date: '', time: '', venue: '', hall: '', address: '',
+  subway: '', bus: '', parking: '', meal: '',
+  greeting: '', email: '', phone: '',
+  accounts: emptyAccounts(),
+  terms: false, privacy: false, refund: false,
+})
+const info = ref(null)
+const groomFaces = ref([])
+const brideFaces = ref([])
+const gallery = ref([])
+const error = ref('')
+const sending = ref(false)
+const result = ref(null)
+const urls = []
+
+const closed = computed(() => info.value && info.value.remainingToday <= 0)
+const priceLabel = computed(() => info.value?.priceLabel || '10,000원')
+
+onMounted(async () => {
+  document.title = '청첩장 신청 | 무비데이'
+  try {
+    const response = await fetch('/api/order-info')
+    if (response.ok) info.value = await response.json()
+  } catch {
+    info.value = null
+  }
+})
+onUnmounted(() => { for (const url of urls) URL.revokeObjectURL(url) })
+
+function remember(list, files, limit) {
+  for (const item of list.value) URL.revokeObjectURL(item.url)
+  list.value = Array.from(files).slice(0, limit).map(file => {
+    const url = URL.createObjectURL(file)
+    urls.push(url)
+    return { file, url, name: file.name }
+  })
+}
+function onGroomFaces(event) { remember(groomFaces, event.target.files, 4) }
+function onBrideFaces(event) { remember(brideFaces, event.target.files, 4) }
+function onGallery(event) { remember(gallery, event.target.files, 20) }
+
+async function prepareImage(file, maxEdge) {
+  const allowed = /^(image\/jpeg|image\/png|image\/webp)$/.test(file.type) || /\.(jpe?g|png|webp)$/i.test(file.name)
+  if (!allowed) throw new Error('JPEG, PNG, WebP 사진만 올릴 수 있어요.')
+  if (file.size > 20 * 1024 * 1024) throw new Error('사진이 너무 큽니다. 한 장에 20MB 이하로 올려 주세요.')
+  let bitmap
+  try {
+    bitmap = await createImageBitmap(file)
+  } catch {
+    throw new Error('사진을 열 수 없어요. JPEG, PNG, WebP로 다시 올려 주세요.')
+  }
+  try {
+    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height))
+    if (scale === 1 && file.size <= 1.5 * 1024 * 1024) return file
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85))
+    if (!blob) return file
+    if (blob.size >= file.size && file.size <= 8 * 1024 * 1024) return file
+    return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' })
+  } finally {
+    bitmap.close?.()
+  }
+}
+
+async function submit() {
+  error.value = ''
+  if (closed.value) {
+    error.value = '오늘은 신청이 마감되었습니다. 내일 다시 신청해 주세요.'
+    return
+  }
+  if (!form.date || !form.time || !form.venue || !form.address || !form.email || !form.phone) {
+    error.value = '예식 일시, 예식장, 주소, 이메일, 전화번호를 입력해 주세요.'
+    return
+  }
+  let profiles
+  try {
+    profiles = {
+      groom: compileProfile(form.profiles.groom, { required: true, who: '신랑' }),
+      bride: compileProfile(form.profiles.bride, { required: true, who: '신부' }),
+    }
+  } catch (cause) {
+    error.value = cause.message
+    return
+  }
+  if (!groomFaces.value.length || !brideFaces.value.length) {
+    error.value = '신랑과 신부 얼굴 사진을 각각 1장 이상 올려 주세요.'
+    return
+  }
+  if (!form.terms || !form.privacy || !form.refund) {
+    error.value = '약관, 개인정보, 환불 정책에 모두 동의해 주세요.'
+    return
+  }
+  sending.value = true
+  try {
+    const payload = new FormData()
+    const { terms, privacy, refund, accounts, date, time, venue, hall, address, subway, bus, parking, meal, greeting, email, phone } = form
+    payload.set('details', JSON.stringify({
+      profiles, date, time, venue, hall, address, subway, bus, parking, meal, greeting, email, phone, accounts,
+      consents: { terms, privacy, refund, version: consentVersion },
+    }))
+    const groups = [
+      [groomFaces.value, 'groomFaces', 2048],
+      [brideFaces.value, 'brideFaces', 2048],
+      [gallery.value, 'gallery', 1600],
+    ]
+    for (const [items, field, edge] of groups) {
+      for (const item of items) {
+        const image = await prepareImage(item.file, edge)
+        if (image.size > 8 * 1024 * 1024) throw new Error('사진을 줄여도 8MB를 넘습니다. 더 작은 사진을 올려 주세요.')
+        payload.append(field, image, image.name)
+      }
+    }
+    const response = await fetch('/api/orders', { method: 'POST', body: payload })
+    const body = await response.json().catch(() => null)
+    if (!response.ok) throw new Error(body?.error || '신청을 저장하지 못했습니다.')
+    result.value = body
+    window.scrollTo(0, 0)
+  } catch (cause) {
+    error.value = cause instanceof TypeError ? '신청을 저장하지 못했습니다. 연결을 확인해 주세요.' : cause.message
+  } finally {
+    sending.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="order-page">
+    <div class="order-wrap">
+      <header>
+        <a href="/">무비데이</a>
+        <a href="/order">청첩장 신청</a>
+      </header>
+      <template v-if="result">
+        <h1>신청이 접수되었습니다</h1>
+        <p class="order-lead">입금이 확인된 뒤에 제작을 시작합니다. 주문번호를 입금 메모에 적어 주세요.</p>
+        <section class="order-result" aria-labelledby="order-number-title">
+          <h2 id="order-number-title">주문번호</h2>
+          <p><strong>{{ result.number }}</strong></p>
+          <p>금액 {{ result.priceLabel }} · 상태 {{ result.statusLabel }}</p>
+          <template v-if="result.bank?.configured">
+            <p>은행 {{ result.bank.name }}<br>계좌 {{ result.bank.account }}<br>예금주 {{ result.bank.holder }}</p>
+            <p>입금 메모에 <strong>{{ result.memo }}</strong>를 적어 주세요.</p>
+          </template>
+          <p v-else>입금 계좌가 아직 설정되지 않았습니다. 주문번호는 발급되었으니 안내를 기다려 주세요.</p>
+          <p v-if="result.greetingIsDefault" class="order-note">초대 문구를 비워 두셔서 기본 문구로 접수했습니다.</p>
+          <p v-if="result.statusPath"><a :href="result.statusPath">진행 상황 보기</a></p>
+          <p class="order-note">이 주소에서 시안을 고르고 완성된 청첩장 링크를 받습니다. 메일 발송이 설정된 경우 같은 주소가 이메일로도 갑니다.</p>
+        </section>
+      </template>
+      <form v-else @submit.prevent="submit">
+        <h1>애니메이션 청첩장 신청</h1>
+        <p class="order-lead">얼굴 사진으로 캐릭터를 만들고, 모바일 청첩장 링크를 제작합니다. 제작비는 {{ priceLabel }}이고, 입금을 확인한 뒤에 시작합니다.</p>
+        <p class="order-price">입금이 확인되면 시안 2장 중 하나를 고르고, 그 시안으로 청첩장이 자동으로 만들어집니다. 완성 후 무료 수정은 1회입니다.</p>
+        <p v-if="closed" class="order-error" role="status">오늘은 신청이 마감되었습니다. 내일 다시 신청해 주세요.</p>
+        <p v-if="error" class="order-error" role="alert">{{ error }}</p>
+
+        <fieldset v-for="person in people" :key="person.key" :disabled="sending || closed">
+          <legend>{{ person.label }} 프로필 카드</legend>
+          <p class="order-note">카드에 그대로 들어갑니다. 이름 10자, 직업 15자, 취미 1~3개(각 12자), 성격·특징은 줄바꿈으로 최대 3문장이고 한 문장은 40자까지입니다.</p>
+          <div class="order-grid">
+            <label>{{ person.label }} 이름<input v-model.trim="form.profiles[person.key].name" required maxlength="10" :autocomplete="person.key === 'groom' ? 'name' : 'off'"></label>
+            <label>직업<input v-model.trim="form.profiles[person.key].job" required maxlength="15"></label>
+            <label v-for="index in 3" :key="index">취미 {{ index }} <span v-if="index > 1" class="order-note">선택</span>
+              <input v-model.trim="form.profiles[person.key].hobbies[index - 1]" :required="index === 1" maxlength="12">
+            </label>
+            <label>성격·특징
+              <textarea v-model="form.profiles[person.key].traits" required rows="3" maxlength="150" placeholder="한 줄에 한 문장"></textarea>
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset :disabled="sending || closed">
+          <legend>예식 정보</legend>
+          <div class="order-grid">
+            <label>예식 날짜<input v-model="form.date" type="date" required min="1900-01-01" max="9999-12-31"></label>
+            <label>예식 시간 (한국 시간)<input v-model="form.time" type="time" required></label>
+            <label>예식장<input v-model.trim="form.venue" required maxlength="100"></label>
+            <label>홀 · 층 <span class="order-note">선택</span><input v-model.trim="form.hall" maxlength="100"></label>
+            <label>주소<input v-model.trim="form.address" required maxlength="200" autocomplete="street-address"></label>
+          </div>
+        </fieldset>
+
+        <fieldset :disabled="sending || closed">
+          <legend>오시는 길 · 안내 <span class="order-note">선택</span></legend>
+          <div class="order-grid">
+            <label>지하철<textarea v-model.trim="form.subway" rows="2" maxlength="300"></textarea></label>
+            <label>버스<textarea v-model.trim="form.bus" rows="2" maxlength="300"></textarea></label>
+            <label>주차<textarea v-model.trim="form.parking" rows="2" maxlength="500"></textarea></label>
+            <label>식사<textarea v-model.trim="form.meal" rows="2" maxlength="500"></textarea></label>
+          </div>
+        </fieldset>
+
+        <fieldset :disabled="sending || closed">
+          <legend>초대 문구 <span class="order-note">선택</span></legend>
+          <label>비워 두면 아래 기본 문구를 사용합니다
+            <textarea v-model.trim="form.greeting" rows="5" maxlength="1000" :placeholder="defaultGreeting"></textarea>
+          </label>
+        </fieldset>
+
+        <fieldset :disabled="sending || closed">
+          <legend>마음 전하실 계좌 <span class="order-note">선택, 최대 4곳</span></legend>
+          <div class="order-grid">
+            <fieldset v-for="{ key, label } in accountSides" :key="key" class="order-account">
+              <legend>{{ label }}</legend>
+              <div class="order-grid">
+                <label>은행<input v-model.trim="form.accounts[key].bank" maxlength="40"></label>
+                <label>예금주<input v-model.trim="form.accounts[key].holder" maxlength="40"></label>
+                <label>계좌번호<input v-model.trim="form.accounts[key].number" maxlength="60" inputmode="numeric" autocomplete="off"></label>
+              </div>
+            </fieldset>
+          </div>
+        </fieldset>
+
+        <fieldset :disabled="sending || closed">
+          <legend>사진</legend>
+          <div class="order-grid">
+            <label>신랑 얼굴 사진 (1~4장)
+              <input type="file" accept="image/jpeg,image/png,image/webp" multiple required @change="onGroomFaces">
+            </label>
+            <div v-if="groomFaces.length" class="order-files">
+              <img v-for="item in groomFaces" :key="item.url" :src="item.url" :alt="item.name">
+            </div>
+            <label>신부 얼굴 사진 (1~4장)
+              <input type="file" accept="image/jpeg,image/png,image/webp" multiple required @change="onBrideFaces">
+            </label>
+            <div v-if="brideFaces.length" class="order-files">
+              <img v-for="item in brideFaces" :key="item.url" :src="item.url" :alt="item.name">
+            </div>
+            <label>갤러리 사진 (선택, 최대 20장)
+              <input type="file" accept="image/jpeg,image/png,image/webp" multiple @change="onGallery">
+            </label>
+            <p class="order-note">얼굴이 잘 보이는 사진을 올려 주세요. 갤러리 사진은 청첩장에 실물 사진으로 들어갑니다. 얼굴 사진은 캐릭터를 만들 때만 쓰고 청첩장에 그대로 올리지 않습니다.</p>
+            <div v-if="gallery.length" class="order-files">
+              <img v-for="item in gallery" :key="item.url" :src="item.url" :alt="item.name">
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset :disabled="sending || closed">
+          <legend>연락처</legend>
+          <div class="order-grid">
+            <label>이메일<input v-model.trim="form.email" type="email" required maxlength="120" autocomplete="email"></label>
+            <label>전화번호<input v-model.trim="form.phone" type="tel" required maxlength="30" autocomplete="tel"></label>
+          </div>
+        </fieldset>
+
+        <fieldset :disabled="sending || closed">
+          <legend>동의</legend>
+          <div class="order-grid">
+            <label class="order-check"><input v-model="form.terms" type="checkbox" required> <span><a href="/terms" target="_blank" rel="noopener">이용약관</a>을 읽었고 동의합니다.</span></label>
+            <label class="order-check"><input v-model="form.privacy" type="checkbox" required> <span><a href="/privacy" target="_blank" rel="noopener">개인정보 처리방침</a>에 동의합니다. 얼굴 사진은 캐릭터 제작에 사용하며, 고객 사진과 생성 파일은 완성 또는 취소 후 30일, 청첩장 페이지는 예식일로부터 6개월 뒤 삭제될 수 있습니다.</span></label>
+            <label class="order-check"><input v-model="form.refund" type="checkbox" required> <span><a href="/refund" target="_blank" rel="noopener">환불 정책</a>을 읽었고, 맞춤 제작이 시작된 뒤에는 청약철회가 제한되는 것에 동의합니다. 메인 이미지 무료 수정은 1회입니다.</span></label>
+          </div>
+        </fieldset>
+        <button class="order-submit" type="submit" :disabled="sending || closed">{{ sending ? '신청하는 중…' : '신청하고 입금 안내 보기' }}</button>
+      </form>
+    </div>
+  </div>
+</template>

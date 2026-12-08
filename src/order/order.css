@@ -1,0 +1,40 @@
+.order-page {
+  min-height: 100vh;
+  background: #f7f2e8;
+  color: #392f25;
+  font-family: "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+}
+.order-page a { color: #805b2e; }
+.order-wrap { width: min(100%, 32rem); margin: 0 auto; padding: 1rem 1rem 3rem; }
+.order-page header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1rem; }
+.order-page h1, .order-page h2 { font-family: "Iropke Batang", "Batang", "AppleMyungjo", Georgia, serif; font-weight: 500; line-height: 1.35; }
+.order-page h1 { font-size: 1.7rem; margin: 0 0 .4rem; }
+.order-lead, .order-note { color: #5c4d40; font-size: .92rem; }
+.order-price { margin: 1rem 0; padding: .9rem 1rem; background: #fffaf1; border: 1px solid #e3c890; border-radius: 1rem; }
+.order-page fieldset { border: 0; border-top: 1px solid #e3d3bc; margin: 1.4rem 0 0; padding: 1rem 0 0; }
+.order-page legend { padding-right: .6rem; font-weight: 700; }
+.order-grid { display: grid; gap: .8rem; }
+.order-page label { display: grid; gap: .3rem; font-size: .92rem; font-weight: 650; }
+.order-page input, .order-page textarea, .order-page button {
+  font: inherit; border: 1px solid #c7b395; border-radius: .7rem; background: #fffaf1; color: inherit;
+}
+.order-page input, .order-page textarea { width: 100%; min-height: 2.75rem; padding: .6rem .7rem; font-weight: 400; }
+.order-page textarea { min-height: 7rem; resize: vertical; }
+.order-check { display: flex !important; grid-template-columns: auto 1fr; gap: .7rem; align-items: flex-start; font-weight: 400; }
+.order-check input { width: 1.25rem; height: 1.25rem; margin-top: .15rem; }
+.order-files { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .4rem; }
+.order-files img { width: 4.2rem; height: 4.2rem; object-fit: cover; border-radius: .45rem; }
+.order-submit { width: 100%; min-height: 3rem; margin-top: 1rem; background: #805b2e; color: white; border-color: #805b2e; font-weight: 700; }
+.order-submit:disabled { opacity: .6; }
+.order-error { padding: .8rem 1rem; background: #fff1ee; border: 1px solid #e3b2aa; border-radius: .8rem; }
+.order-result { background: #fffaf1; border: 1px solid #e3c890; border-radius: 1rem; padding: 1rem; }
+.order-result strong { font-size: 1.35rem; letter-spacing: .02em; }
+.order-page .draft-banner { padding: .8rem 1rem; background: #fff4d8; border: 1px solid #e3c890; border-radius: .8rem; font-size: .9rem; }
+.legal-section { margin-top: 1.4rem; }
+.legal-section p { white-space: pre-wrap; }
+.order-account { padding: .8rem; border: 1px dashed #e3c890; border-radius: .8rem; }
+.order-drafts { display: grid; gap: 1rem; margin-top: 1rem; }
+.order-drafts article { background: #fffaf1; border: 1px solid #e3c890; border-radius: 1rem; padding: .6rem; }
+.order-drafts img { width: 100%; border-radius: .7rem; background: #f3eadc; }
+.order-drafts .order-submit { margin-top: .6rem; }
+.order-account legend { font-size: .95rem; }

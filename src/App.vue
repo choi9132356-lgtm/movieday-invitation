@@ -35,7 +35,23 @@ const videoFailed = ref(false)
 const videoPlayer = ref()
 const videoStarted = ref(false)
 const weddingArtwork = '/storybook/cherry-blossom-cover.jpg'
-const coverImage = photos[0]?.src || video.poster || weddingArtwork
+const coverImage = invitation.cover || photos[0]?.src || video.poster || weddingArtwork
+const endingImage = invitation.ending || '/storybook/wedding-ending.jpg'
+const mapPinImage = invitation.mapPin || '/storybook/map-couple.jpg'
+const portraits = {
+  신랑: invitation.groomPortrait || '/storybook/groom-portrait.jpg',
+  신부: invitation.bridePortrait || '/storybook/bride-portrait.jpg',
+}
+const profiles = [
+  { key: 'groom', name: couple.groom, role: '신랑', intro: invitation.groomIntro, video: invitation.groomProfileVideo, image: invitation.groomProfileImage },
+  { key: 'bride', name: couple.bride, role: '신부', intro: invitation.brideIntro, video: invitation.brideProfileVideo, image: invitation.brideProfileImage },
+].map(person => ({
+  ...person,
+  cardName: person.intro?.name || person.name,
+  job: person.intro?.job || '',
+  hobbies: person.intro?.hobbies || [],
+  traits: person.intro?.traits || [],
+})).filter(person => person.job || person.hobbies.length || person.traits.length || person.video || person.image)
 const coverFailed = ref(false)
 const directions = [
   { label: '지하철', icon: '🚇', text: venue.subway },
@@ -159,6 +175,7 @@ function navigateSection(event) {
     </a>
     <nav aria-label="청첩장 메뉴">
       <a v-if="greeting.length" href="#greeting">인사말</a>
+      <a v-if="profiles.length" href="#profiles">소개</a>
       <a v-if="photos.length" href="#gallery">갤러리</a>
       <a href="#location">오시는 길</a>
       <a v-if="accounts.length" href="#accounts">마음</a>
@@ -182,6 +199,31 @@ function navigateSection(event) {
         <div class="greeting-divider" aria-hidden="true">♥</div>
         <p class="greeting-copy"><span v-for="(line, index) of greeting" :key="index">{{ line }}</span></p>
         <p class="greeting-names">{{ couple.groom }} <span>·</span> {{ couple.bride }}</p>
+      </div>
+    </section>
+
+    <section v-if="profiles.length" id="profiles" class="section profiles-section" aria-labelledby="profiles-title">
+      <p class="eyebrow">GROOM &amp; BRIDE</p>
+      <h2 id="profiles-title">신랑 · 신부 소개</h2>
+      <div class="profiles">
+        <article v-for="person in profiles" :key="person.key" class="profile-card">
+          <p class="profile-role">{{ person.role }}</p>
+          <h3>{{ person.cardName }}</h3>
+          <video v-if="person.video" :src="person.video" :poster="person.image || undefined" controls playsinline preload="metadata">
+            브라우저에서 영상 재생을 지원하지 않습니다.
+          </video>
+          <img v-else-if="person.image" :src="person.image" :alt="person.cardName + ' 프로필'" loading="lazy">
+          <div class="profile-copy">
+            <p v-if="person.job"><span>직업</span>{{ person.job }}</p>
+            <div v-if="person.hobbies.length">
+              <span>취미</span>
+              <ul>
+                <li v-for="hobby in person.hobbies" :key="hobby">{{ hobby }}</li>
+              </ul>
+            </div>
+            <p v-if="person.traits.length"><span>성격·특징</span>{{ person.traits.join(' ') }}</p>
+          </div>
+        </article>
       </div>
     </section>
 
@@ -247,7 +289,7 @@ function navigateSection(event) {
       <h2 id="location-title">오시는 길</h2>
       <p><strong>{{ venue.name }} · {{ venue.hall }}</strong><br>{{ venue.address }}</p>
       <a class="venue-map" :href="'https://map.naver.com/p/search/' + mapQuery" target="_blank" rel="noopener noreferrer">
-        <span class="couple-pin" aria-hidden="true"><img src="/storybook/map-couple.jpg" alt="" loading="lazy"></span>
+        <span class="couple-pin" aria-hidden="true"><img :src="mapPinImage" alt="" loading="lazy"></span>
         <span>네이버 지도에서 위치 보기</span>
       </a>
       <div class="actions">
@@ -279,7 +321,7 @@ function navigateSection(event) {
       <div class="accounts">
         <section v-for="side in ['신랑', '신부'].filter(label => accounts.some(account => account.side.startsWith(label)))" :key="side" class="account-side" :class="{ 'account-bride': side === '신부' }">
           <h3>{{ side }} 측</h3>
-          <div class="account-portrait" aria-hidden="true"><img :src="side === '신부' ? '/storybook/bride-portrait.jpg' : '/storybook/groom-portrait.jpg'" alt="" loading="lazy"></div>
+          <div class="account-portrait" aria-hidden="true"><img :src="portraits[side]" alt="" loading="lazy"></div>
           <div class="account-cards">
             <div v-for="account in accounts.filter(item => item.side.startsWith(side))" :key="account.side" class="account-card">
               <p><strong>{{ account.holder || account.side }}</strong><br>{{ account.bank }}<br>{{ account.number }}</p>
@@ -294,7 +336,7 @@ function navigateSection(event) {
 
     <footer class="share">
       <div class="closing-scene">
-        <img src="/storybook/wedding-ending.jpg" alt="노을이 물든 벚꽃길을 손잡고 걷는 신랑과 신부" width="896" height="1120" loading="lazy">
+        <img :src="endingImage" :alt="couple.groom + ' · ' + couple.bride + '의 엔딩 이미지'" width="896" height="1120" loading="lazy">
         <div class="closing-caption">
           <p>함께 축하해 주셔서 감사합니다.</p>
           <p class="closing-names">{{ couple.groom }} · {{ couple.bride }}</p>
@@ -305,6 +347,7 @@ function navigateSection(event) {
         </div>
       </div>
       <p v-if="invitation.isSample" class="sample-note">확인용 미리보기입니다. 이름과 예식 정보는 예시입니다.</p>
+      <p v-if="invitationId === 'home'" class="sample-note"><a href="/order">애니메이션 청첩장 신청하기</a></p>
     </footer>
   </main>
 

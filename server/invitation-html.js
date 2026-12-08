@@ -11,7 +11,7 @@ export function invitationHtml(template, id, invitation) {
   const schedule = [invitation.date?.replaceAll('-', '.'), invitation.time].filter(Boolean).join(' ')
   const venue = [invitation.venue, invitation.hall].filter(Boolean).join(' ')
   const description = [schedule, venue].filter(Boolean).join(' · ') || '소중한 분들을 결혼식에 초대합니다.'
-  const imageId = invitation.photos?.[0]?.id || invitation.videoPoster?.id
+  const imageId = invitation.cover?.id || invitation.photos?.[0]?.id || invitation.videoPoster?.id
   const metadata = {
     'og:type': 'website',
     'og:site_name': '무비데이',
