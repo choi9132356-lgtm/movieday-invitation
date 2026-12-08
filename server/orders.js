@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { validatedAccounts } from './guestbook.js'
-import { sendMail, mailSettings } from './mail.js'
+import { sendMail, mailSettings, logMailFailure, mailFailureFields } from './mail.js'
 import { invitationUrl } from '../src/invitation-url.js'
 import { contactChannelsText, studioContacts } from '../src/contacts.js'
 import {
@@ -850,7 +850,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     try {
       await sendMail(letter)
     } catch (error) {
-      console.error('고객 메일을 보내지 못했습니다.', error instanceof Error ? error.message : '')
+      logMailFailure(error)
       throw new OrderError(502, '메일을 보내지 못했습니다. 설정을 확인해 주세요.')
     }
     const now = Date.now()
@@ -881,9 +881,9 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       markNotified.run(now, now, orderId)
       insertEvent.run(orderId, 'mail', 'sent', now)
     }).catch(error => {
-      const message = error instanceof Error ? error.message : '메일을 보내지 못했습니다.'
-      console.error('고객 메일을 보내지 못했습니다.', message)
-      insertEvent.run(orderId, 'mail', JSON.stringify({ ok: false, error: message.slice(0, 300) }), Date.now())
+      const fields = mailFailureFields(error)
+      logMailFailure(error)
+      insertEvent.run(orderId, 'mail', JSON.stringify({ ok: false, error: [fields.code, fields.command, fields.responseCode, fields.response].filter(Boolean).join(' ').slice(0, 300) }), Date.now())
     })
   }
 
