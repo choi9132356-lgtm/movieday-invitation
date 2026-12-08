@@ -1,5 +1,6 @@
 <script setup>
 import { onMounted, ref } from 'vue'
+import BusinessFooter from './BusinessFooter.vue'
 import ContactBlock from './ContactBlock.vue'
 import './order.css'
 
@@ -60,6 +61,7 @@ async function lookup() {
       </section>
       <p class="order-note">신청 직후 받은 진행 주소가 있으면 그 주소가 더 빠릅니다. 메일 발송이 설정된 경우 주문번호와 진행 주소가 이메일로도 갑니다.</p>
       <ContactBlock />
+      <BusinessFooter />
     </div>
   </div>
 </template>

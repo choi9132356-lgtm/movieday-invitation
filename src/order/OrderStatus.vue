@@ -1,6 +1,8 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import BusinessFooter from './BusinessFooter.vue'
 import ContactBlock from './ContactBlock.vue'
+import { productionTimeNotice } from '../order-shared.js'
 import './order.css'
 
 const token = location.pathname.replace(/\/+$/, '').split('/').pop()
@@ -103,6 +105,7 @@ async function choose() {
       <template v-if="order">
         <h1>{{ order.statusLabel }}</h1>
         <p class="order-lead">{{ order.hint }}</p>
+        <p v-if="stepIndex >= 0" class="order-note">{{ productionTimeNotice }}</p>
         <ol v-if="stepIndex >= 0" class="order-steps" aria-label="진행 단계">
           <li v-for="(step, index) in steps" :key="step.id" :class="{ done: index < stepIndex, current: index === stepIndex }">{{ step.label }}</li>
         </ol>
@@ -162,6 +165,7 @@ async function choose() {
 
         <p class="order-note">이 주소는 이 주문 전용입니다. 북마크해 두세요. 주문자 이름과 휴대폰 번호로도 <a href="/order/lookup">다시 찾을 수</a> 있습니다.</p>
         <ContactBlock policy />
+        <BusinessFooter />
       </template>
     </div>
   </div>

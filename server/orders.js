@@ -8,7 +8,7 @@ import {
   addMonths, compileProfile, consentVersion, customerImageBytes, defaultGreeting, deliverableStatuses,
   facePhotoLimit, fileRetentionMs, formatKrw, freeRevisions, galleryPhotoLimit, generatedImageBytes,
   generatedImageRoles, generatedVideoBytes, generatedVideoRoles, optionalText, orderBodyBytes,
-  orderStatuses, pageRetentionMonths, roleLabels, seoulDate, seoulMidnight, statusHint, statusLabel, textLimits,
+  orderStatuses, pageRetentionMonths, productionTimeNotice, roleLabels, seoulDate, seoulMidnight, statusHint, statusLabel, textLimits,
 } from '../src/order-shared.js'
 import { zipEntries } from './zip.js'
 import { Readable } from 'node:stream'
@@ -183,6 +183,8 @@ export function statusLetter({ groom, bride, number, statusUrl, bank, priceLabel
       '',
       '진행 상황과 시안 선택은 아래 주소에서만 확인할 수 있습니다. 다른 분에게는 보내지 마세요.',
       statusUrl,
+      '',
+      productionTimeNotice,
       '',
       '무비데이스튜디오',
     ].join('\n'),

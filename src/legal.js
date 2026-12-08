@@ -1,11 +1,9 @@
-export const legalDraftNote = '이 문서는 사장님 검토용 초안입니다. 법률 자문이 아니며, 공개 전에 상호·대표자·연락처·사업자 정보를 채워 넣고 내용을 확인해 주세요.'
+import { businessParagraphs } from './business.js'
+import { productionTimeNotice } from './order-shared.js'
 
-const business = [
-  '상호: [상호를 입력해 주세요]',
-  '대표: [대표자명을 입력해 주세요]',
-  '연락처: [전화번호와 이메일을 입력해 주세요]',
-  '사업자등록번호: [해당하면 입력해 주세요]',
-]
+export const legalDraftNote = '이 문서는 사장님 검토용 초안입니다. 법률 자문이 아니며, 공개 전에 문장을 확인해 주세요.'
+
+const business = businessParagraphs()
 
 export const legalDocs = {
   terms: {
@@ -38,7 +36,7 @@ export const legalDocs = {
       {
         heading: '링크 전달과 이용 기간',
         paragraphs: [
-          '입금이 확인되면 시안 선택 뒤 청첩장이 자동으로 만들어지고, 진행 화면과 이메일이 설정된 경우 메일로 링크가 전달됩니다.',
+          '입금이 확인되면 시안 2장 중 하나를 고르신 뒤 청첩장과 초대 영상이 만들어집니다. ' + productionTimeNotice + ' 진행 화면과, 이메일이 설정된 경우 메일로 링크가 전달됩니다.',
           '청첩장 페이지는 예식일로부터 6개월간 유지한 뒤 삭제할 수 있습니다. 고객이 올린 사진과 제작 과정에서 만든 파일은 주문이 완료되거나 취소된 날부터 30일이 지나면 삭제합니다.',
         ],
       },
