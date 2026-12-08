@@ -7,7 +7,7 @@ import {
   addMonths, compileProfile, consentVersion, customerImageBytes, defaultGreeting, deliverableStatuses,
   facePhotoLimit, fileRetentionMs, formatKrw, freeRevisions, galleryPhotoLimit, generatedImageBytes,
   generatedImageRoles, generatedVideoBytes, generatedVideoRoles, optionalText, orderBodyBytes,
-  orderStatuses, pageRetentionMonths, roleLabels, seoulDate, seoulMidnight, statusLabel, textLimits,
+  orderStatuses, pageRetentionMonths, roleLabels, seoulDate, seoulMidnight, statusHint, statusLabel, textLimits,
 } from '../src/order-shared.js'
 import { zipEntries } from './zip.js'
 import { Readable } from 'node:stream'
@@ -152,6 +152,28 @@ async function formFrom(req, limit) {
   return new Response(body, { headers: { 'Content-Type': req.headers['content-type'] || '' } }).formData()
 }
 
+export function statusLetter({ groom, bride, number, statusUrl, bank, priceLabel }) {
+  const payment = bank?.configured
+    ? ['입금 계좌', bank.name, bank.account, bank.holder, '금액 ' + priceLabel, '입금 메모 ' + number].join('\n')
+    : '입금 계좌는 진행 화면에서 안내됩니다.'
+  return {
+    subject: number + ' 청첩장 신청이 접수되었습니다',
+    text: [
+      '안녕하세요, 무비데이스튜디오입니다.',
+      '',
+      groom + ' · ' + bride + ' 님의 청첩장 신청을 받았습니다.',
+      '주문번호 ' + number,
+      '',
+      payment,
+      '',
+      '진행 상황과 시안 선택은 아래 주소에서만 확인할 수 있습니다. 다른 분에게는 보내지 마세요.',
+      statusUrl,
+      '',
+      '무비데이스튜디오',
+    ].join('\n'),
+  }
+}
+
 export function customerLetter({ groom, bride, guestUrl, manageUrl }) {
   return {
     subject: groom + ' · ' + bride + ' 님의 모바일 청첩장',
@@ -199,6 +221,17 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     );
     CREATE INDEX IF NOT EXISTS orders_status ON orders(status, created_at DESC);
     CREATE INDEX IF NOT EXISTS orders_created ON orders(created_at);
+  `)
+  for (const [name, ddl] of [
+    ['access_token', 'TEXT'],
+    ['selected_draft_id', 'TEXT'],
+    ['failure_note', 'TEXT'],
+  ]) {
+    const columns = db.prepare('PRAGMA table_info(orders)').all()
+    if (!columns.some(column => column.name === name)) db.exec(`ALTER TABLE orders ADD COLUMN ${name} ${ddl}`)
+  }
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS orders_access_token ON orders(access_token);
     CREATE TABLE IF NOT EXISTS order_files (
       id TEXT PRIMARY KEY,
       order_id TEXT NOT NULL,
@@ -222,14 +255,15 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
   const insertOrder = db.prepare(`INSERT INTO orders (
     id, number, status, payload, consents, amount, email, phone, groom, bride, wedding_date,
     invitation_id, revision_count, customer_notified_at, files_purge_at, files_purged_at, page_purged_at,
-    created_at, updated_at
-  ) VALUES (?, ?, 'awaiting_payment', ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, NULL, NULL, NULL, NULL, ?, ?)`)
+    created_at, updated_at, access_token
+  ) VALUES (?, ?, 'awaiting_payment', ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, NULL, NULL, NULL, NULL, ?, ?, ?)`)
   const insertFile = db.prepare('INSERT INTO order_files VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
   const insertEvent = db.prepare('INSERT INTO order_events (order_id, kind, detail, created_at) VALUES (?, ?, ?, ?)')
   const countToday = db.prepare('SELECT count(*) AS total FROM orders WHERE created_at >= ?')
   const numberTaken = db.prepare('SELECT 1 FROM orders WHERE number = ?')
   const listOrders = db.prepare(`SELECT * FROM orders WHERE (? = '' OR status = ?) ORDER BY created_at DESC LIMIT 200`)
   const readOrder = db.prepare('SELECT * FROM orders WHERE id = ?')
+  const readByToken = db.prepare('SELECT * FROM orders WHERE access_token = ?')
   const filesFor = db.prepare(`SELECT id, order_id, role, name, type, length(contents) AS size, position, created_at
     FROM order_files WHERE order_id = ? ORDER BY role, position, created_at`)
   const filesForMany = orderIds => orderIds.length
@@ -239,7 +273,10 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
   const eventsFor = db.prepare('SELECT kind, detail, created_at FROM order_events WHERE order_id = ? ORDER BY id')
   const fileInfo = db.prepare('SELECT name, type, length(contents) AS size FROM order_files WHERE id = ? AND order_id = ?')
   const fileBytes = db.prepare('SELECT substr(contents, ?, ?) AS bytes FROM order_files WHERE id = ?')
-  const updateStatus = db.prepare(`UPDATE orders SET status = ?, revision_count = ?, files_purge_at = ?, updated_at = ? WHERE id = ?`)
+  const updateStatus = db.prepare(`UPDATE orders SET status = ?, revision_count = ?, files_purge_at = ?, failure_note = ?, updated_at = ? WHERE id = ?`)
+  const chooseDraft = db.prepare(`UPDATE orders SET status = 'producing', selected_draft_id = ?, updated_at = ? WHERE id = ?`)
+  const writeInvitation = db.prepare(`INSERT INTO invitations (id, draft, published, updated) VALUES (?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET draft = excluded.draft, published = excluded.published, updated = excluded.updated`)
   const markNotified = db.prepare('UPDATE orders SET customer_notified_at = ?, updated_at = ? WHERE id = ?')
   const linkInvitation = db.prepare('UPDATE orders SET invitation_id = ?, updated_at = ? WHERE id = ?')
   const copyMedia = db.prepare('INSERT INTO media (id, owner, type, contents) SELECT ?, ?, type, contents FROM order_files WHERE id = ?')
@@ -290,9 +327,10 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       webhookLog: webhookRows.all(order.id).map(row => {
         let detail = {}
         try { detail = JSON.parse(row.detail || '{}') } catch { detail = {} }
+        const mailSent = row.kind === 'mail' && row.detail === 'sent'
         return {
-          event: detail.event || '',
-          ok: Boolean(detail.ok),
+          event: detail.event || (row.kind === 'mail' ? 'mail' : ''),
+          ok: mailSent || Boolean(detail.ok),
           error: detail.error || '',
           attempts: detail.attempts || 0,
           to: detail.to || '',
@@ -421,6 +459,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     }
     const amount = orderPriceKrw()
     const id = randomUUID()
+    const accessToken = randomBytes(16).toString('hex')
     let number = ''
     db.exec('BEGIN IMMEDIATE')
     try {
@@ -435,7 +474,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       }
       if (!number) throw new OrderError(500, '주문번호를 만들지 못했습니다. 다시 신청해 주세요.')
       insertOrder.run(id, number, JSON.stringify(payload), JSON.stringify(consentRecord), amount,
-        payload.email, payload.phone, payload.groom, payload.bride, payload.date, now, now)
+        payload.email, payload.phone, payload.groom, payload.bride, payload.date, now, now, accessToken)
       storeFiles(id, 'groom-face', groomFaces, now)
       storeFiles(id, 'bride-face', brideFaces, now)
       storeFiles(id, 'gallery', gallery, now)
@@ -449,9 +488,12 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     recorded.push(Date.now())
     successes.set(ip, recorded)
     const bank = bankInstructions()
-    const summary = { id, number, status: 'awaiting_payment', groom: payload.groom, bride: payload.bride,
-      profiles: payload.profiles, weddingDate: payload.date, email: payload.email, phone: payload.phone, amount, createdAt: now }
-    deliverWebhook(id, { event: 'order.created', ...summary })
+    deliverWebhook(id, { event: 'order.created', orderId: id, number, createdAt: now })
+    const statusPath = '/order/s/' + accessToken
+    void sendOrderMail(req, payload.email, statusLetter({
+      groom: payload.groom, bride: payload.bride, number, statusUrl: originFor(req, statusPath),
+      bank, priceLabel: formatKrw(amount),
+    }), id)
     json(res, 201, {
       number,
       status: 'awaiting_payment',
@@ -461,6 +503,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       bank,
       memo: number,
       greetingIsDefault: payload.greetingIsDefault,
+      statusPath,
     })
   }
 
@@ -485,8 +528,8 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     return files
   }
 
-  const statusWebhookTargets = new Set(['payment_confirmed', 'revision_requested', 'publish_review'])
-  const webhookRows = db.prepare(`SELECT detail, created_at FROM order_events WHERE order_id = ? AND kind = 'webhook' ORDER BY id DESC LIMIT 8`)
+  const statusWebhookTargets = new Set(['payment_confirmed', 'revision_requested'])
+  const webhookRows = db.prepare(`SELECT kind, detail, created_at FROM order_events WHERE order_id = ? AND kind IN ('webhook', 'mail') ORDER BY id DESC LIMIT 8`)
 
   function recordWebhook(orderId, payload, ok, error, attempts) {
     insertEvent.run(orderId, 'webhook', JSON.stringify({
@@ -576,16 +619,18 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
         ? order.revision_count + 1 : order.revision_count
       const filesPurgeAt = (status === 'completed' || status === 'cancelled') && !order.files_purge_at
         ? now + fileRetentionMs : order.files_purge_at
-      updateStatus.run(status, revisionCount, filesPurgeAt, now, id)
+      const failureNote = status === 'failed' ? note.trim().slice(0, 500) : ''
+      updateStatus.run(status, revisionCount, filesPurgeAt, failureNote, now, id)
       insertEvent.run(id, 'status', JSON.stringify({ from: order.status, to: status, note: note.trim() }), now)
-      if (order.status !== status) {
+      if (order.status !== status && statusWebhookTargets.has(status)) {
         deliverWebhook(id, {
-          event: 'order.status_changed',
+          event: status,
           orderId: id,
           from: order.status,
           to: status,
           changedAt: now,
-        }, { required: statusWebhookTargets.has(status) })
+          ...(status === 'revision_requested' && note.trim() ? { note: note.trim().slice(0, 300) } : {}),
+        }, { required: true })
       }
       detail(res, id)
     })
@@ -796,6 +841,222 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     return JSON.parse(body.toString('utf8') || '{}')
   }
 
+  function sendOrderMail(req, to, letter, orderId) {
+    if (!mailSettings().configured) return
+    void sendMail({ to, ...letter }).then(() => {
+      const now = Date.now()
+      markNotified.run(now, now, orderId)
+      insertEvent.run(orderId, 'mail', 'sent', now)
+    }).catch(error => {
+      const message = error instanceof Error ? error.message : '메일을 보내지 못했습니다.'
+      console.error('고객 메일을 보내지 못했습니다.', message)
+      insertEvent.run(orderId, 'mail', JSON.stringify({ ok: false, error: message.slice(0, 300) }), Date.now())
+    })
+  }
+
+  function orderFromToken(token) {
+    if (!/^[a-f0-9]{32}$/.test(token)) throw new OrderError(404, '주문을 찾을 수 없습니다.')
+    const order = readByToken.get(token)
+    if (!order) throw new OrderError(404, '주문을 찾을 수 없습니다.')
+    return order
+  }
+
+  function publicOrder(order, req) {
+    const drafts = filesFor.all(order.id).filter(file => file.role === 'character-draft')
+    const invitationUrl = order.status === 'completed' && order.invitation_id
+      ? originFor(req, '/w/' + order.invitation_id) : ''
+    return {
+      number: order.number,
+      status: order.status,
+      statusLabel: statusLabel(order.status),
+      hint: statusHint[order.status] || '',
+      groom: order.groom,
+      bride: order.bride,
+      weddingDate: order.wedding_date,
+      amount: order.amount,
+      priceLabel: formatKrw(order.amount),
+      bank: order.status === 'awaiting_payment' ? bankInstructions() : { configured: false },
+      memo: order.number,
+      drafts: order.status === 'awaiting_selection' ? drafts.map(file => ({ id: file.id })) : [],
+      selectedDraftId: order.selected_draft_id || '',
+      invitationUrl,
+      failureNote: order.status === 'failed' ? (order.failure_note || '') : '',
+      revisionCount: order.revision_count,
+      canRevise: order.status === 'completed' && order.revision_count < freeRevisions,
+    }
+  }
+
+  function publicStatus(req, res, token) {
+    json(res, 200, publicOrder(orderFromToken(token), req))
+  }
+
+  function publicFile(req, res, token, fileId) {
+    const order = orderFromToken(token)
+    const info = fileInfo.get(fileId, order.id)
+    if (!info || !filesFor.all(order.id).some(file => file.id === fileId && file.role === 'character-draft')) {
+      return json(res, 404, { error: '시안을 찾을 수 없습니다.' })
+    }
+    return sendRange(req, res, info.type, info.size, {
+      'Cache-Control': 'private, max-age=300',
+      'X-Content-Type-Options': 'nosniff',
+    }, (start, end) => res.end(fileBytes.get(start + 1, end - start + 1, fileId).bytes))
+  }
+
+  async function selectDraft(req, res, token) {
+    const order = orderFromToken(token)
+    if (order.status !== 'awaiting_selection') throw new OrderError(409, '지금 고를 수 있는 시안이 없습니다.')
+    const input = await readJson(req)
+    const draftId = input?.draftId
+    const drafts = filesFor.all(order.id).filter(file => file.role === 'character-draft')
+    if (!drafts.some(file => file.id === draftId)) throw new OrderError(400, '고른 시안을 찾을 수 없습니다.')
+    const now = Date.now()
+    chooseDraft.run(draftId, now, order.id)
+    insertEvent.run(order.id, 'draft_selected', draftId, now)
+    deliverWebhook(order.id, { event: 'draft_selected', orderId: order.id, draftId, changedAt: now }, { required: true })
+    json(res, 200, publicOrder(readOrder.get(order.id), req))
+  }
+
+  async function requestRevision(req, res, token) {
+    const order = orderFromToken(token)
+    if (order.revision_count >= freeRevisions) throw new OrderError(409, '무료 수정 1회를 이미 사용했습니다.')
+    if (order.status !== 'completed') throw new OrderError(409, '완성된 청첩장만 수정을 요청할 수 있습니다.')
+    const input = await readJson(req)
+    const note = typeof input?.note === 'string' ? input.note.trim().slice(0, 300) : ''
+    if (!note) throw new OrderError(400, '수정할 내용을 입력해 주세요.')
+    const now = Date.now()
+    updateStatus.run('revision_requested', order.revision_count + 1, order.files_purge_at, '', now, order.id)
+    insertEvent.run(order.id, 'status', JSON.stringify({ from: 'completed', to: 'revision_requested', note }), now)
+    deliverWebhook(order.id, {
+      event: 'revision_requested', orderId: order.id, from: 'completed', to: 'revision_requested', changedAt: now, note,
+    }, { required: true })
+    json(res, 200, publicOrder(readOrder.get(order.id), req))
+  }
+
+  async function uploadCharacterDraft(req, res, id) {
+    if (!sameSite(req)) throw new OrderError(403, '관리자 화면에서 올려 주세요.')
+    const order = requireOrder(id)
+    const form = await formFrom(req, generatedImageBytes + 1024 * 1024)
+    const entry = form.get('file')
+    if (!entry || typeof entry === 'string' || !entry.size) throw new OrderError(400, '시안 이미지를 첨부해 주세요.')
+    if (entry.size > generatedImageBytes) throw new OrderError(413, '이미지는 12MB까지 올릴 수 있습니다.')
+    const bytes = Buffer.from(await entry.arrayBuffer())
+    const type = imageKind(bytes)
+    if (!type) throw new OrderError(400, 'JPEG, PNG, WebP 이미지를 올려 주세요.')
+    const replace = String(form.get('replace') || '')
+    const existing = filesFor.all(id).filter(file => file.role === 'character-draft')
+    if (!replace && existing.length >= 2) throw new OrderError(409, '시안은 2장까지입니다. 바꾸려면 replace에 기존 시안 id를 넣어 주세요.')
+    if (replace && !existing.some(file => file.id === replace)) throw new OrderError(404, '바꿀 시안을 찾을 수 없습니다.')
+    const now = Date.now()
+    const fileId = randomUUID()
+    const position = replace ? existing.find(file => file.id === replace).position : existing.length
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      if (replace) db.prepare('DELETE FROM order_files WHERE id = ? AND order_id = ?').run(replace, id)
+      insertFile.run(fileId, id, 'character-draft', safeName(entry.name), type, bytes, position, now)
+      const count = filesFor.all(id).filter(file => file.role === 'character-draft').length
+      if (count >= 2 && ['payment_confirmed', 'generating_drafts'].includes(order.status)) {
+        updateStatus.run('awaiting_selection', order.revision_count, order.files_purge_at, '', now, id)
+        insertEvent.run(id, 'status', JSON.stringify({ from: order.status, to: 'awaiting_selection', note: '' }), now)
+      }
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+    detail(res, id)
+  }
+
+  function asset(orderId, ...roles) {
+    for (const role of roles) {
+      const file = oneFile(orderId, role)
+      if (file) return file
+    }
+    return null
+  }
+
+  function deliverOrder(req, res, id) {
+    if (!sameSite(req)) throw new OrderError(403, '관리자 화면에서 전달해 주세요.')
+    const order = requireOrder(id)
+    if (!['producing', 'revision_requested'].includes(order.status)) {
+      throw new OrderError(409, '고객이 시안을 고른 뒤의 제작 단계에서만 공개할 수 있습니다.')
+    }
+    const payload = JSON.parse(order.payload)
+    const cover = asset(id, 'cover', 'main')
+    const groomCard = asset(id, 'groom-card')
+    const brideCard = asset(id, 'bride-card')
+    const video = asset(id, 'invitation-video', 'assembled-video')
+    const missing = [
+      !cover && '표지 이미지',
+      !groomCard && '신랑 프로필 카드',
+      !brideCard && '신부 프로필 카드',
+      !video && '초대 영상',
+    ].filter(Boolean)
+    if (missing.length) throw new OrderError(409, '아직 없는 파일: ' + missing.join(', '))
+    const now = Date.now()
+    let invitationId = order.invitation_id
+    const alive = invitationId && invitationRow.get(invitationId) && !db.prepare('SELECT id FROM deleted_invitations WHERE id = ?').get(invitationId)
+    if (!alive) invitationId = randomUUID()
+    const gallery = db.prepare(`SELECT id, name FROM order_files WHERE order_id = ? AND role = 'gallery' ORDER BY position, created_at`).all(id)
+    const poster = asset(id, 'video-poster', 'mansion')
+    const draft = {
+      id: invitationId,
+      updatedAt: now,
+      groom: payload.groom,
+      bride: payload.bride,
+      date: payload.date,
+      time: payload.time,
+      venue: payload.venue,
+      hall: payload.hall,
+      address: payload.address,
+      greeting: payload.greeting,
+      subway: payload.subway,
+      bus: payload.bus,
+      parking: payload.parking,
+      meal: payload.meal,
+      accounts: payload.accounts,
+      profiles: payload.profiles,
+      photos: [],
+      photoPositions: [],
+    }
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      if (alive) deleteMedia.run(invitationId)
+      draft.photos = gallery.map(file => copyFile(id, file, invitationId))
+      draft.photoPositions = draft.photos.map(() => [50, 50])
+      draft.cover = copyFile(id, cover, invitationId)
+      draft.video = copyFile(id, video, invitationId)
+      draft.videoPoster = copyFile(id, poster, invitationId)
+      draft.groomProfileImage = copyFile(id, groomCard, invitationId)
+      draft.brideProfileImage = copyFile(id, brideCard, invitationId)
+      draft.groomPortrait = copyFile(id, asset(id, 'groom-portrait'), invitationId)
+      draft.bridePortrait = copyFile(id, asset(id, 'bride-portrait'), invitationId)
+      draft.ending = copyFile(id, asset(id, 'ending'), invitationId)
+      draft.mapPin = copyFile(id, asset(id, 'map-pin'), invitationId)
+      draft.groomProfileVideo = copyFile(id, asset(id, 'groom-video'), invitationId)
+      draft.brideProfileVideo = copyFile(id, asset(id, 'bride-video'), invitationId)
+      const serialized = JSON.stringify(draft)
+      writeInvitation.run(invitationId, serialized, serialized, now)
+      linkInvitation.run(invitationId, now, id)
+      updateStatus.run('completed', order.revision_count, now + fileRetentionMs, '', now, id)
+      insertEvent.run(id, 'delivered', invitationId, now)
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+    const saved = readOrder.get(id)
+    const guestUrl = originFor(req, '/w/' + invitationId)
+    let manageKey = accessKey.get(invitationId)?.key
+    if (!manageKey) {
+      addAccess.run(invitationId, randomBytes(32).toString('hex'))
+      manageKey = accessKey.get(invitationId).key
+    }
+    sendOrderMail(req, saved.email, customerLetter({
+      groom: saved.groom, bride: saved.bride, guestUrl, manageUrl: guestUrl + '#manage=' + manageKey,
+    }), id)
+    json(res, 200, { invitationId, invitationUrl: guestUrl, status: 'completed', emailed: mailSettings().configured })
+  }
+
   const orderPath = /^\/api\/admin\/orders\/([0-9a-f-]{36})$/
   const filesPath = /^\/api\/admin\/orders\/([0-9a-f-]{36})\/files$/
   const filePath = /^\/api\/admin\/orders\/([0-9a-f-]{36})\/files\/([0-9a-f-]{36})$/
@@ -812,6 +1073,28 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       }
       if (path === '/api/orders' && req.method === 'POST') {
         await createOrder(req, res)
+        return true
+      }
+      const access = /^\/api\/orders\/access\/([a-f0-9]{32})(?:\/(select|revision|files\/([0-9a-f-]{36})))?$/.exec(path)
+      if (access) {
+        const [, token, action, fileId] = access
+        if (!action && req.method === 'GET') {
+          publicStatus(req, res, token)
+          return true
+        }
+        if (action === 'select' && req.method === 'POST') {
+          await selectDraft(req, res, token)
+          return true
+        }
+        if (action === 'revision' && req.method === 'POST') {
+          await requestRevision(req, res, token)
+          return true
+        }
+        if (fileId && req.method === 'GET') {
+          publicFile(req, res, token, fileId)
+          return true
+        }
+        json(res, 405, { error: '지원하지 않는 요청입니다.' })
         return true
       }
       if (path === '/api/admin/orders' && req.method === 'GET') {
@@ -847,6 +1130,16 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
         createDraft(req, res, draft[1])
         return true
       }
+      const characterDrafts = /^\/api\/admin\/orders\/([0-9a-f-]{36})\/character-drafts$/.exec(path)
+      if (characterDrafts && req.method === 'POST') {
+        await uploadCharacterDraft(req, res, characterDrafts[1])
+        return true
+      }
+      const deliver = /^\/api\/admin\/orders\/([0-9a-f-]{36})\/deliver$/.exec(path)
+      if (deliver && req.method === 'POST') {
+        deliverOrder(req, res, deliver[1])
+        return true
+      }
       const mail = mailPath.exec(path)
       if (mail && req.method === 'POST') {
         await sendLink(req, res, mail[1])
@@ -857,7 +1150,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
         markDelivered(req, res, delivered[1])
         return true
       }
-      if (path === '/api/orders' || path === '/api/order-info' || path.startsWith('/api/admin/orders')) {
+      if (path === '/api/orders' || path === '/api/order-info' || path.startsWith('/api/orders/access/') || path.startsWith('/api/admin/orders')) {
         json(res, 405, { error: '지원하지 않는 요청입니다.' })
         return true
       }

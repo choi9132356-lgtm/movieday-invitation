@@ -39,6 +39,7 @@ async function staticPage(req, res) {
   }
   const normalized = path.length > 1 ? path.replace(/\/$/, '') : path
   const appPage = ['/', '/order', '/terms', '/privacy', '/refund'].includes(normalized) || admin
+    || /^\/order\/s\/[a-f0-9]{32}$/.test(normalized)
   const file = resolve(root, appPage ? 'index.html' : '.' + path)
   const info = file.startsWith(root + sep) && await stat(file).catch(() => null)
   if (!info?.isFile()) {

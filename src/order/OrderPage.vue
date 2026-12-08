@@ -158,12 +158,14 @@ async function submit() {
           </template>
           <p v-else>입금 계좌가 아직 설정되지 않았습니다. 주문번호는 발급되었으니 안내를 기다려 주세요.</p>
           <p v-if="result.greetingIsDefault" class="order-note">초대 문구를 비워 두셔서 기본 문구로 접수했습니다.</p>
+          <p v-if="result.statusPath"><a :href="result.statusPath">진행 상황 보기</a></p>
+          <p class="order-note">이 주소에서 시안을 고르고 완성된 청첩장 링크를 받습니다. 메일 발송이 설정된 경우 같은 주소가 이메일로도 갑니다.</p>
         </section>
       </template>
       <form v-else @submit.prevent="submit">
         <h1>애니메이션 청첩장 신청</h1>
         <p class="order-lead">얼굴 사진으로 캐릭터를 만들고, 모바일 청첩장 링크를 제작합니다. 제작비는 {{ priceLabel }}이고, 입금을 확인한 뒤에 시작합니다.</p>
-        <p class="order-price">메인 이미지는 무료로 1번 수정할 수 있습니다. 완성 링크는 확인 후 이메일로 보내 드리며, 신청과 동시에 자동 발송되지 않습니다.</p>
+        <p class="order-price">입금이 확인되면 시안 2장 중 하나를 고르고, 그 시안으로 청첩장이 자동으로 만들어집니다. 완성 후 무료 수정은 1회입니다.</p>
         <p v-if="closed" class="order-error" role="status">오늘은 신청이 마감되었습니다. 내일 다시 신청해 주세요.</p>
         <p v-if="error" class="order-error" role="alert">{{ error }}</p>
 

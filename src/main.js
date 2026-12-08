@@ -11,6 +11,8 @@ if (path === '/admin') {
   import('./admin/Orders.vue').then(({ default: Orders }) => createApp(Orders).mount('#app'))
 } else if (path === '/order') {
   import('./order/OrderPage.vue').then(({ default: OrderPage }) => createApp(OrderPage).mount('#app'))
+} else if (/^\/order\/s\/[a-f0-9]{32}$/.test(path)) {
+  import('./order/OrderStatus.vue').then(({ default: OrderStatus }) => createApp(OrderStatus).mount('#app'))
 } else if (path === '/terms' || path === '/privacy' || path === '/refund') {
   import('./order/LegalPage.vue').then(({ default: LegalPage }) => createApp(LegalPage, { page: path.slice(1) }).mount('#app'))
 } else if (publishedPath) {

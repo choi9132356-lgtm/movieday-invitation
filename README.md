@@ -56,53 +56,9 @@ pnpm preview
 
 ## 청첩장 신청
 
-고객은 `/order`에서 신청합니다. 신랑·신부 이름, 직업, 취미(1~3개), 성격·특징(최대 3문장)은 프로필 카드에 쓰이므로 필수이고, 카드에 들어가도록 길이가 제한됩니다. 얼굴 사진은 각각 1장 이상, 갤러리는 선택(최대 20장)입니다. 신청 후 주문번호와 입금 안내가 나오며, 제작은 관리자가 입금을 확인한 뒤에 시작합니다.
+고객은 `/order`에서 청첩장에 들어갈 내용을 직접 넣습니다. 이름, 직업, 취미, 성격, 예식 일시, 예식장과 주소, 교통·주차·식사, 계좌, 얼굴 사진, 갤러리입니다. 신청 뒤 본인만 여는 진행 주소가 나옵니다.
 
-관리자는 `/admin/orders`에서 주문, 사진, 카드 문구를 보고 상태를 바꿉니다. **이 주문으로 초안 만들기**가 같은 내용으로 청첩장 초안을 만듭니다. 얼굴 사진은 초안에 복사되지 않습니다. 고객 메일은 자동으로 나가지 않습니다. 메일 서버가 없으면 **보낼 내용 준비**만 되고, 설정되어 있어도 버튼을 눌렀을 때만 발송됩니다.
-
-상태 흐름: 입금대기 → 입금확인 → 이미지검수대기 → 수정요청 → 영상제작중 → 공개승인대기 → 완료. 취소도 있습니다. 메인 이미지 무료 수정은 1회이며, 수정요청으로 바꿀 때마다 횟수가 올라갑니다.
-
-상태를 바꾸면 봇 알림이 나갑니다. 입금확인으로 바꾸는 순간 자동 제작이 시작되고, 수정요청과 공개승인대기로 바꿀 때도 같은 알림이 갑니다. 주소가 없으면 그 세 상태에서는 실패 기록이 주문 화면에 남습니다. 알림 본문에는 주문 ID와 상태만 있고, 사진과 연락처는 없습니다.
-
-봇은 관리자 Basic 인증으로 다음을 호출합니다. 사용자 이름은 `admin`입니다.
-
-- `GET /api/admin/orders?status=payment_confirmed` 주문 목록. `profiles.groom` / `profiles.bride`에 `name`, `job`, `hobbies`, `traits`가 있습니다.
-- `GET /api/admin/orders/<id>` 주문 하나
-- `GET /api/admin/orders/<id>/files/<fileId>` 얼굴 사진과 생성 파일. 얼굴 사진 role은 `groom-face`, `bride-face`입니다.
-- `GET /api/admin/orders/<id>/photos.zip` 고객 사진
-- `POST /api/admin/orders/<id>/files` 필드 `role`, `file`. 이미지는 `main`, `mansion`, `groom-card`, `bride-card`, `groom-portrait`, `bride-portrait`, `ending`, `map-pin`, `video-poster`. 영상은 `groom-video`, `bride-video`, `invitation-video`(15초), `assembled-video`(합본). 영상은 60MB까지입니다.
-- `PUT /api/admin/orders/<id>` JSON `{ "status": "image_review" }`. 봇이 쓰는 값은 `image_review`(이미지검수대기), `video_production`(영상제작중), `publish_review`(공개승인대기)입니다.
-- `POST /api/admin/orders/<id>/draft` 청첩장 초안. 표지는 `main`, 초대 영상은 합본이 있으면 `assembled-video` 아니면 15초 영상, 소개 영상은 6초 둘, 원형 초상은 `groom-portrait`와 `bride-portrait`, 소개 카드는 카드 이미지입니다.
-
-```sh
-curl -u "admin:$ADMIN_PASSWORD" \
-  "https://invite.movieday.co.kr/api/admin/orders?status=payment_confirmed"
-curl -u "admin:$ADMIN_PASSWORD" \
-  -o groom-face.jpg \
-  "https://invite.movieday.co.kr/api/admin/orders/$ORDER_ID/files/$FILE_ID"
-curl -u "admin:$ADMIN_PASSWORD" \
-  -F role=main -F file=@main.jpg \
-  "https://invite.movieday.co.kr/api/admin/orders/$ORDER_ID/files"
-curl -u "admin:$ADMIN_PASSWORD" \
-  -F role=assembled-video -F file=@assembled.mp4 \
-  "https://invite.movieday.co.kr/api/admin/orders/$ORDER_ID/files"
-curl -u "admin:$ADMIN_PASSWORD" \
-  -H 'Content-Type: application/json' \
-  -d '{"status":"image_review"}' \
-  -X PUT \
-  "https://invite.movieday.co.kr/api/admin/orders/$ORDER_ID"
-curl -u "admin:$ADMIN_PASSWORD" \
-  -X POST \
-  "https://invite.movieday.co.kr/api/admin/orders/$ORDER_ID/draft"
-```
-
-상태 알림 본문 예:
-
-```json
-{"event":"order.status_changed","orderId":"<uuid>","from":"awaiting_payment","to":"payment_confirmed","changedAt":1710000000000}
-```
-
-서명은 본문 그대로의 HMAC-SHA256이고, 헤더는 `X-Movieday-Signature: sha256=<hex>`입니다. 실패하면 짧게 두 번 더 시도합니다. 제작 시작은 `to`가 `payment_confirmed`일 때만 하면 됩니다. 봇이 직접 바꾼 상태에도 알림이 갈 수 있습니다.
+사장님이 `/admin/orders`에서 입금확인을 누르면 봇이 시안 2장을 올립니다. 고객이 하나를 고르면 표지, 프로필 카드, 초대 영상이 올라오고 청첩장이 바로 공개됩니다. 완성 후 무료 수정은 1회입니다. 봇 주소와 알림 본문은 `docs/bot-api.md`에 있습니다.
 
 엔딩 컷, 지도 핀, 신랑·신부 원형 초상은 청첩장마다 올릴 수 있고, 없으면 기존 샘플 이미지를 씁니다. 신랑·신부 소개 영상은 각각 비워 둘 수 있습니다.
 

@@ -92,8 +92,12 @@ async function refreshOne(id) {
 }
 
 function webhookLabel(item) {
-  if (item.event === 'order.status_changed') return '상태 변경' + (item.to ? ' → ' + statusLabel(item.to) : '')
+  if (item.event === 'payment_confirmed') return '입금확인'
+  if (item.event === 'draft_selected') return '시안 선택'
+  if (item.event === 'revision_requested') return '수정요청'
   if (item.event === 'order.created') return '새 주문'
+  if (item.event === 'mail') return '고객 메일'
+  if (item.event === 'order.status_changed') return '상태 변경' + (item.to ? ' → ' + statusLabel(item.to) : '')
   return item.event || '알림'
 }
 
@@ -230,7 +234,7 @@ async function copyText(text) {
           <button type="button" class="admin-primary" :disabled="busy" @click="changeStatus">상태 저장</button>
         </div>
         <h2>제작 알림</h2>
-        <p class="admin-note">입금확인으로 바꾸면 제작이 시작되도록 봇에 알립니다. 수정요청과 공개승인대기도 같은 알림이 나갑니다. 응답을 기다리지 않고, 실패는 여기 남습니다.</p>
+        <p class="admin-note">입금확인이 사장님이 직접 하는 단계입니다. 그 순간 봇에 알림이 가고, 이후 시안 선택과 공개는 자동입니다. 알림 실패는 여기 남습니다.</p>
         <p v-if="!selected.webhookLog?.length" class="admin-note">아직 알림 기록이 없습니다.</p>
         <ul v-else class="order-webhook">
           <li v-for="(item, index) in selected.webhookLog" :key="index" :class="{ 'order-webhook-fail': !item.ok }">

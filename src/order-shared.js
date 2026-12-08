@@ -10,15 +10,28 @@ export const defaultGreeting = [
 export const orderStatuses = [
   { id: 'awaiting_payment', label: '입금대기' },
   { id: 'payment_confirmed', label: '입금확인' },
-  { id: 'image_review', label: '이미지검수대기' },
-  { id: 'revision_requested', label: '수정요청' },
-  { id: 'video_production', label: '영상제작중' },
-  { id: 'publish_review', label: '공개승인대기' },
+  { id: 'generating_drafts', label: '시안생성중' },
+  { id: 'awaiting_selection', label: '시안선택대기' },
+  { id: 'producing', label: '제작중' },
   { id: 'completed', label: '완료' },
+  { id: 'failed', label: '오류' },
+  { id: 'revision_requested', label: '수정요청' },
   { id: 'cancelled', label: '취소' },
 ]
 
-export const deliverableStatuses = new Set(['publish_review', 'completed'])
+export const statusHint = {
+  awaiting_payment: '입금이 확인되면 캐릭터 시안 제작이 시작됩니다.',
+  payment_confirmed: '입금이 확인되었습니다. 시안을 만들고 있습니다.',
+  generating_drafts: '캐릭터 시안 2장을 만들고 있습니다.',
+  awaiting_selection: '시안 2장 중 마음에 드는 하나를 골라 주세요.',
+  producing: '고르신 시안으로 청첩장과 영상을 만들고 있습니다.',
+  completed: '청첩장이 준비되었습니다.',
+  failed: '제작 중 문제가 생겼습니다. 아래 안내를 확인해 주세요.',
+  revision_requested: '수정 요청을 접수했습니다. 다시 만들고 있습니다.',
+  cancelled: '이 주문은 취소되었습니다.',
+}
+
+export const deliverableStatuses = new Set(['completed'])
 
 export function statusLabel(id) {
   return orderStatuses.find(status => status.id === id)?.label || id
@@ -113,7 +126,7 @@ export const fileRetentionMs = fileRetentionDays * 24 * 60 * 60 * 1000
 export const customerRoles = ['groom-face', 'bride-face', 'gallery']
 
 export const generatedImageRoles = [
-  'main', 'mansion', 'groom-card', 'bride-card', 'ending', 'map-pin',
+  'cover', 'main', 'mansion', 'groom-card', 'bride-card', 'ending', 'map-pin',
   'groom-portrait', 'bride-portrait', 'video-poster',
 ]
 
@@ -123,6 +136,8 @@ export const roleLabels = {
   'groom-face': '신랑 얼굴 사진',
   'bride-face': '신부 얼굴 사진',
   gallery: '갤러리 사진',
+  cover: '표지 이미지',
+  'character-draft': '캐릭터 시안',
   main: '메인 이미지',
   mansion: '저택 이미지',
   'groom-card': '신랑 프로필 카드',
