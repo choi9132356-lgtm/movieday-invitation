@@ -1,8 +1,9 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { accountSides, emptyAccounts } from '../accounts.js'
-import { compileProfile, consentVersion, defaultGreeting, emptyProfileForm, profileLimits } from '../order-shared.js'
+import { compileProfile, consentVersion, defaultGreeting, emptyProfileForm, productionTimeNotice, profileLimits } from '../order-shared.js'
 import { weddingTime } from '../wedding-date.js'
+import BusinessFooter from './BusinessFooter.vue'
 import ContactBlock from './ContactBlock.vue'
 import './order.css'
 
@@ -224,7 +225,7 @@ async function sendOrder() {
       </header>
       <template v-if="result">
         <h1>신청이 접수되었습니다</h1>
-        <p class="order-lead">입금이 확인된 뒤에 제작을 시작합니다. 주문번호를 입금 메모에 적어 주세요.</p>
+        <p class="order-lead">입금이 확인된 뒤에 제작을 시작합니다. {{ productionTimeNotice }} 주문번호를 입금 메모에 적어 주세요.</p>
         <p class="order-beta">지금은 베타 테스트 기간이에요. 결제는 계좌이체로만 받을 수 있어요.</p>
         <section class="order-result" aria-labelledby="order-number-title">
           <h2 id="order-number-title">주문번호</h2>
@@ -255,7 +256,7 @@ async function sendOrder() {
           <li>시안 선택</li>
           <li>완성</li>
         </ol>
-        <p class="order-price">입금이 확인되면 시안 2장 중 하나를 고르고, 그 시안으로 청첩장과 초대 영상이 만들어집니다. 이름, 예식 일시, 예식장은 영상·자막·내레이션에 입력한 그대로 들어갑니다. 신청 후 입력 실수는 고칠 수 없고, 저희 실수로 잘못 나온 경우에만 다시 만듭니다. 걸리는 시간은 진행 화면의 상태로 안내합니다.</p>
+        <p class="order-price">입금이 확인되면 시안 2장 중 하나를 고르고, 그 시안으로 청첩장과 초대 영상이 만들어집니다. 이름, 예식 일시, 예식장은 영상·자막·내레이션에 입력한 그대로 들어갑니다. 신청 후 입력 실수는 고칠 수 없고, 저희 실수로 잘못 나온 경우에만 다시 만듭니다. {{ productionTimeNotice }}</p>
         <p class="order-beta">지금은 베타 테스트 기간이에요. 결제는 계좌이체로만 받을 수 있어요.</p>
         <p v-if="closed" class="order-error" role="status">오늘은 신청이 마감되었습니다. 내일 다시 신청해 주세요.</p>
         <p v-if="error" class="order-error" role="alert">{{ error }}</p>
@@ -369,6 +370,7 @@ async function sendOrder() {
         <button class="order-submit" type="submit" :disabled="sending || closed">내용 확인하고 신청</button>
       </form>
       <ContactBlock :contacts="info?.contacts || null" policy />
+      <BusinessFooter />
       <dialog ref="reviewDialog" class="order-review" @cancel.prevent="closeReview">
         <h2>영상에 들어갈 내용</h2>
         <p>아래 이름, 예식 일시, 예식장은 초대 영상의 자막과 내레이션에 입력하신 그대로 들어갑니다. 신청한 뒤에는 입력 실수로 이 글을 바꿀 수 없습니다. 결과가 저희 실수로 잘못 나온 경우에만 다시 만듭니다.</p>

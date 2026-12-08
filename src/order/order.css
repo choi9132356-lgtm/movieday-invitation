@@ -167,6 +167,16 @@
   background: var(--accent); color: #f7f6f3; border-color: var(--accent);
 }
 .order-steps li.done::after, .order-steps li.current::after { background: var(--accent); }
+.order-business {
+  margin: 1.35rem 0 .2rem;
+  color: var(--muted);
+  font-size: .78rem;
+  font-weight: 450;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+.order-business p { margin: 0; }
+.order-business a { color: inherit; }
 .order-contact h2 { margin: 0 0 .35rem; }
 .order-contact ul { margin: .45rem 0 .7rem; padding-left: 1.1rem; }
 .order-contact li { margin: .35rem 0; }
