@@ -14,7 +14,7 @@ const form = reactive({
   profiles: { groom: emptyProfileForm(), bride: emptyProfileForm() },
   date: '', time: '', venue: '', hall: '', address: '',
   subway: '', bus: '', parking: '', meal: '',
-  greeting: '', email: '', phone: '',
+  greeting: '', ordererName: '', email: '', phone: '',
   accounts: emptyAccounts(),
   terms: false, privacy: false, refund: false,
 })
@@ -136,10 +136,10 @@ async function submit() {
   }
   const missingField = [
     ['date', form.date], ['time', form.time], ['venue', form.venue],
-    ['address', form.address], ['email', form.email], ['phone', form.phone],
+    ['address', form.address], ['ordererName', form.ordererName], ['phone', form.phone], ['email', form.email],
   ].find(([, value]) => !value)?.[0]
   if (missingField) {
-    await showError('예식 일시, 예식장, 주소, 이메일, 전화번호를 입력해 주세요.', missingField)
+    await showError('예식 일시, 예식장, 주소, 주문자 이름, 휴대폰 번호, 이메일을 입력해 주세요.', missingField)
     return
   }
   let profiles
@@ -184,9 +184,9 @@ async function sendOrder() {
   sending.value = true
   try {
     const payload = new FormData()
-    const { terms, privacy, refund, accounts, date, time, venue, hall, address, subway, bus, parking, meal, greeting, email, phone } = form
+    const { terms, privacy, refund, accounts, date, time, venue, hall, address, subway, bus, parking, meal, greeting, ordererName, email, phone } = form
     payload.set('details', JSON.stringify({
-      profiles, date, time, venue, hall, address, subway, bus, parking, meal, greeting, email, phone, accounts,
+      profiles, date, time, venue, hall, address, subway, bus, parking, meal, greeting, ordererName, email, phone, accounts,
       consents: { terms, privacy, refund, version: consentVersion },
     }))
     const groups = [
@@ -242,7 +242,7 @@ async function sendOrder() {
             <input :value="statusHref" readonly aria-label="진행 주소" @focus="$event.target.select()">
             <button type="button" @click="copyStatus">{{ copied ? '복사했습니다' : '주소 복사' }}</button>
           </p>
-          <p class="order-note">이 주소를 북마크해 두세요. 나중에 주문번호와 전화번호로도 <a href="/order/lookup">다시 찾을 수</a> 있습니다. 메일 발송이 설정된 경우 주문번호, 입금 계좌, 이 주소가 이메일로도 갑니다.</p>
+          <p class="order-note">이 주소를 북마크해 두세요. 나중에 주문자 이름과 휴대폰 번호로도 <a href="/order/lookup">다시 찾을 수</a> 있습니다. 메일 발송이 설정된 경우 주문번호, 입금 계좌, 이 주소가 이메일로도 갑니다.</p>
         </section>
       </template>
       <form v-else @submit.prevent="submit">
@@ -348,11 +348,13 @@ async function sendOrder() {
         </fieldset>
 
         <fieldset :disabled="sending || closed">
-          <legend>연락처</legend>
+          <legend>주문자</legend>
           <div class="order-grid">
+            <label>주문자 이름<input v-model.trim="form.ordererName" data-field="orderer-name" required maxlength="30" autocomplete="name"></label>
+            <label>휴대폰 번호<input v-model.trim="form.phone" data-field="phone" type="tel" required maxlength="30" autocomplete="tel" placeholder="010-0000-0000"></label>
             <label>이메일<input v-model.trim="form.email" data-field="email" type="email" required maxlength="120" autocomplete="email"></label>
-            <label>전화번호<input v-model.trim="form.phone" data-field="phone" type="tel" required maxlength="30" autocomplete="tel"></label>
           </div>
+          <p class="order-note">주문자 이름과 휴대폰 번호로 신청 내역을 다시 찾습니다. 완성 안내는 이메일로 갑니다.</p>
         </fieldset>
 
         <fieldset :disabled="sending || closed">

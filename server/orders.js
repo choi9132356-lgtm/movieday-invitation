@@ -108,6 +108,14 @@ function validPhone(value) {
   return value.length <= textLimits.phone && /^[+\d][\d\s-]{7,28}$/.test(value) && digits.length >= 9 && digits.length <= 15
 }
 
+function normalizeOrdererName(value) {
+  return String(value || '').trim().replace(/\s+/g, '').toLowerCase()
+}
+
+function phoneDigits(value) {
+  return String(value || '').replace(/\D/g, '')
+}
+
 function imageKind(buffer) {
   if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'image/jpeg'
   if (buffer.length >= 8 && buffer[0] === 0x89 && buffer.toString('ascii', 1, 4) === 'PNG') return 'image/png'
@@ -233,6 +241,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     ['access_token', 'TEXT'],
     ['selected_draft_id', 'TEXT'],
     ['failure_note', 'TEXT'],
+    ['orderer_name', 'TEXT'],
   ]) {
     const columns = db.prepare('PRAGMA table_info(orders)').all()
     if (!columns.some(column => column.name === name)) db.exec(`ALTER TABLE orders ADD COLUMN ${name} ${ddl}`)
@@ -260,10 +269,10 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
   `)
 
   const insertOrder = db.prepare(`INSERT INTO orders (
-    id, number, status, payload, consents, amount, email, phone, groom, bride, wedding_date,
+    id, number, status, payload, consents, amount, email, phone, orderer_name, groom, bride, wedding_date,
     invitation_id, revision_count, customer_notified_at, files_purge_at, files_purged_at, page_purged_at,
     created_at, updated_at, access_token
-  ) VALUES (?, ?, 'awaiting_payment', ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, NULL, NULL, NULL, NULL, ?, ?, ?)`)
+  ) VALUES (?, ?, 'awaiting_payment', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, NULL, NULL, NULL, NULL, ?, ?, ?)`)
   const insertFile = db.prepare('INSERT INTO order_files VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
   const insertEvent = db.prepare('INSERT INTO order_events (order_id, kind, detail, created_at) VALUES (?, ?, ?, ?)')
   const countToday = db.prepare('SELECT count(*) AS total FROM orders WHERE created_at >= ?')
@@ -271,7 +280,6 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
   const listOrders = db.prepare(`SELECT * FROM orders WHERE (? = '' OR status = ?) ORDER BY created_at DESC LIMIT 200`)
   const readOrder = db.prepare('SELECT * FROM orders WHERE id = ?')
   const readByToken = db.prepare('SELECT * FROM orders WHERE access_token = ?')
-  const findByNumber = db.prepare('SELECT access_token, email, phone FROM orders WHERE number = ?')
   const filesFor = db.prepare(`SELECT id, order_id, role, name, type, length(contents) AS size, position, created_at
     FROM order_files WHERE order_id = ? ORDER BY role, position, created_at`)
   const filesForMany = orderIds => orderIds.length
@@ -317,6 +325,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       weddingDate: order.wedding_date,
       email: order.email,
       phone: order.phone,
+      ordererName: order.orderer_name || '',
       invitationId: order.invitation_id,
       revisionCount: order.revision_count,
       freeRevisionsLeft: Math.max(0, freeRevisions - order.revision_count),
@@ -436,8 +445,9 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     payload.bride = payload.profiles.bride.name
     if (!payload.venue || !payload.address) throw new OrderError(400, '예식장과 주소는 필수입니다.')
     if (!validSchedule(payload)) throw new OrderError(400, '예식 날짜와 시간을 확인해 주세요.')
+    if (!payload.ordererName) throw new OrderError(400, '주문자 이름을 입력해 주세요.')
     if (!validEmail(payload.email)) throw new OrderError(400, '이메일 형식을 확인해 주세요.')
-    if (!validPhone(payload.phone)) throw new OrderError(400, '전화번호 형식을 확인해 주세요.')
+    if (!validPhone(payload.phone)) throw new OrderError(400, '휴대폰 번호 형식을 확인해 주세요.')
     payload.email = payload.email.toLowerCase()
     if (!payload.greeting) {
       payload.greeting = defaultGreeting
@@ -484,7 +494,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       }
       if (!number) throw new OrderError(500, '주문번호를 만들지 못했습니다. 다시 신청해 주세요.')
       insertOrder.run(id, number, JSON.stringify(payload), JSON.stringify(consentRecord), amount,
-        payload.email, payload.phone, payload.groom, payload.bride, payload.date, now, now, accessToken)
+        payload.email, payload.phone, payload.ordererName, payload.groom, payload.bride, payload.date, now, now, accessToken)
       storeFiles(id, 'groom-face', groomFaces, now)
       storeFiles(id, 'bride-face', brideFaces, now)
       storeFiles(id, 'gallery', gallery, now)
@@ -877,7 +887,9 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     })
   }
 
-  const lookupMiss = '주문번호와 연락처가 일치하는 주문을 찾지 못했습니다.'
+  const lookupMiss = '주문자 이름과 휴대폰 번호가 일치하는 주문을 찾지 못했습니다.'
+  const ordersForLookup = db.prepare(`SELECT access_token, orderer_name, phone, groom, bride, wedding_date, created_at
+    FROM orders ORDER BY created_at DESC`)
 
   async function lookupOrder(req, res) {
     if (!sameSite(req)) throw new OrderError(403, '주문 찾기 화면에서 조회해 주세요.')
@@ -886,17 +898,22 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       throw new OrderError(429, '잠시 후 다시 시도해 주세요.', { reason: 'rate' })
     }
     const input = await readJson(req)
-    const number = typeof input?.number === 'string' ? input.number.trim().toUpperCase() : ''
-    const contact = typeof input?.contact === 'string' ? input.contact.trim() : ''
-    const order = /^MD\d{6}-[A-Z2-9]{4}$/.test(number) ? findByNumber.get(number) : null
-    const digits = contact.replace(/\D/g, '')
-    const email = contact.toLowerCase()
-    const matched = order && (
-      (email.includes('@') && order.email === email) ||
-      (digits.length >= 9 && order.phone.replace(/\D/g, '') === digits)
-    )
-    if (!matched) throw new OrderError(404, lookupMiss)
-    json(res, 200, { statusPath: '/order/s/' + order.access_token })
+    const name = normalizeOrdererName(typeof input?.ordererName === 'string' ? input.ordererName : '')
+    const digits = phoneDigits(typeof input?.phone === 'string' ? input.phone : '')
+    const matches = name && digits.length >= 9
+      ? ordersForLookup.all().filter(order =>
+        normalizeOrdererName(order.orderer_name) === name && phoneDigits(order.phone) === digits)
+      : []
+    if (!matches.length) throw new OrderError(404, lookupMiss)
+    json(res, 200, {
+      statusPath: '/order/s/' + matches[0].access_token,
+      matches: matches.map(order => ({
+        statusPath: '/order/s/' + order.access_token,
+        groom: order.groom,
+        bride: order.bride,
+        weddingDate: order.wedding_date,
+      })),
+    })
   }
 
   function orderFromToken(token) {
@@ -908,8 +925,17 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
 
   function publicOrder(order, req) {
     const drafts = filesFor.all(order.id).filter(file => file.role === 'character-draft')
-    const invitationUrl = order.status === 'completed' && order.invitation_id
-      ? originFor(req, '/w/' + order.invitation_id) : ''
+    const delivered = order.invitation_id && ['completed', 'revision_requested'].includes(order.status)
+    const invitationUrl = delivered ? originFor(req, '/w/' + order.invitation_id) : ''
+    let manageUrl = ''
+    if (invitationUrl) {
+      let key = accessKey.get(order.invitation_id)?.key
+      if (!key) {
+        addAccess.run(order.invitation_id, randomBytes(32).toString('hex'))
+        key = accessKey.get(order.invitation_id).key
+      }
+      manageUrl = invitationUrl + '#manage=' + key
+    }
     return {
       number: order.number,
       status: order.status,
@@ -925,6 +951,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       drafts: order.status === 'awaiting_selection' ? drafts.map(file => ({ id: file.id })) : [],
       selectedDraftId: order.selected_draft_id || '',
       invitationUrl,
+      manageUrl,
       failureNote: order.status === 'failed' ? (order.failure_note || '') : '',
       revisionCount: order.revision_count,
       canRevise: order.status === 'completed' && order.revision_count < freeRevisions,

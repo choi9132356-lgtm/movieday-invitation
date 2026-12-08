@@ -10,6 +10,7 @@ const busy = ref(false)
 const picked = ref('')
 const pendingId = ref('')
 const confirmBox = ref(null)
+const copied = ref('')
 let timer
 
 const steps = [
@@ -56,6 +57,16 @@ async function askChoose(draftId) {
   error.value = ''
   await nextTick()
   confirmBox.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+}
+
+async function copyLink(value, which) {
+  if (!value) return
+  try {
+    await navigator.clipboard.writeText(value)
+    copied.value = which
+  } catch {
+    copied.value = ''
+  }
 }
 
 async function choose() {
@@ -134,13 +145,22 @@ async function choose() {
         </section>
 
         <section v-if="order.invitationUrl" class="order-result">
-          <h2>청첩장 링크</h2>
-          <p><a :href="order.invitationUrl">청첩장 열기</a></p>
-          <p class="order-note">{{ order.invitationUrl }}</p>
+          <h2>하객에게 보낼 링크</h2>
+          <p class="order-note">하객에게 보내는 청첩장 주소입니다.</p>
+          <p class="order-link-row">
+            <input :value="order.invitationUrl" readonly aria-label="하객에게 보낼 링크" @focus="$event.target.select()">
+            <button type="button" @click="copyLink(order.invitationUrl, 'guest')">{{ copied === 'guest' ? '복사했습니다' : '복사' }}</button>
+          </p>
+          <h2>신랑신부 관리용 링크</h2>
+          <p class="order-note">방명록 댓글 삭제용입니다. 남에게 공유하지 마세요.</p>
+          <p class="order-link-row">
+            <input :value="order.manageUrl" readonly aria-label="신랑신부 관리용 링크" @focus="$event.target.select()">
+            <button type="button" @click="copyLink(order.manageUrl, 'manage')">{{ copied === 'manage' ? '복사했습니다' : '복사' }}</button>
+          </p>
           <p class="order-note">이름, 날짜, 장소가 입력과 다르거나 영상·이미지가 깨진 경우에만 아래 문의로 알려 주세요. 입력 실수는 다시 만들지 않습니다.</p>
         </section>
 
-        <p class="order-note">이 주소는 이 주문 전용입니다. 북마크해 두세요. 주문번호와 전화번호로도 <a href="/order/lookup">다시 찾을 수</a> 있습니다.</p>
+        <p class="order-note">이 주소는 이 주문 전용입니다. 북마크해 두세요. 주문자 이름과 휴대폰 번호로도 <a href="/order/lookup">다시 찾을 수</a> 있습니다.</p>
         <ContactBlock policy />
       </template>
     </div>

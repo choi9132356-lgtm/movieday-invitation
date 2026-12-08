@@ -40,7 +40,7 @@ export function statusLabel(id) {
 export const textLimits = {
   date: 10, time: 5, venue: 100, hall: 100, address: 200, greeting: 1000,
   subway: 300, bus: 300, parking: 500, meal: 500,
-  email: 120, phone: 30,
+  ordererName: 30, email: 120, phone: 30,
 }
 
 export const optionalText = ['hall', 'greeting', 'subway', 'bus', 'parking', 'meal']

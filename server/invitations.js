@@ -275,7 +275,7 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
     const published = publicPath.exec(path)
     if (req.method === 'GET' && published) {
       const data = JSON.parse(record.get(published[1])?.published ?? null)
-      return json(res, data ? 200 : 404, data)
+      return json(res, data ? 200 : 404, data ? publicInvitation(data) : data)
     }
     const media = mediaPath.exec(path)
     if (media && ['HEAD', 'GET'].includes(req.method)) {
@@ -290,6 +290,12 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
     if (path.startsWith('/api/')) return json(res, 404, null)
     next()
   }
+}
+
+export function publicInvitation(data) {
+  const copy = { ...data }
+  for (const key of ['email', 'phone', 'ordererName', 'orderer']) delete copy[key]
+  return copy
 }
 
 function mediaIds(data) {
