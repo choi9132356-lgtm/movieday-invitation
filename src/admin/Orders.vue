@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { accountSides } from '../accounts.js'
-import { generatedImageRoles, generatedVideoRoles, orderStatuses, roleLabels } from '../order-shared.js'
+import { generatedImageRoles, generatedVideoRoles, orderStatuses, roleLabels, statusLabel } from '../order-shared.js'
 import './admin.css'
 
 const orders = ref([])
@@ -65,7 +65,9 @@ async function changeStatus() {
     if (!response.ok) throw new Error(body?.error || '상태를 바꾸지 못했습니다.')
     replaceOrder(body)
     note.value = ''
-    message.value = '상태를 ' + body.statusLabel + '로 저장했습니다.'
+    message.value = '상태를 ' + body.statusLabel + '로 저장했습니다. 제작 알림 결과는 잠시 후 아래에 표시됩니다.'
+    const orderId = body.id
+    window.setTimeout(() => refreshOne(orderId), 2500)
   } catch (error) {
     message.value = error.message
   } finally {
@@ -76,6 +78,23 @@ async function changeStatus() {
 function replaceOrder(order) {
   orders.value = [order, ...orders.value.filter(item => item.id !== order.id)]
   selectedId.value = order.id
+}
+
+async function refreshOne(id) {
+  if (selectedId.value !== id) return
+  try {
+    const response = await fetch('/api/admin/orders/' + id)
+    if (!response.ok || selectedId.value !== id) return
+    replaceOrder(await response.json())
+  } catch {
+    // The status is already saved. The webhook line appears on the next refresh.
+  }
+}
+
+function webhookLabel(item) {
+  if (item.event === 'order.status_changed') return '상태 변경' + (item.to ? ' → ' + statusLabel(item.to) : '')
+  if (item.event === 'order.created') return '새 주문'
+  return item.event || '알림'
 }
 
 async function createDraft(makeNew = false) {
@@ -210,6 +229,14 @@ async function copyText(text) {
         <div class="admin-actions">
           <button type="button" class="admin-primary" :disabled="busy" @click="changeStatus">상태 저장</button>
         </div>
+        <h2>제작 알림</h2>
+        <p class="admin-note">입금확인으로 바꾸면 제작이 시작되도록 봇에 알립니다. 수정요청과 공개승인대기도 같은 알림이 나갑니다. 응답을 기다리지 않고, 실패는 여기 남습니다.</p>
+        <p v-if="!selected.webhookLog?.length" class="admin-note">아직 알림 기록이 없습니다.</p>
+        <ul v-else class="order-webhook">
+          <li v-for="(item, index) in selected.webhookLog" :key="index" :class="{ 'order-webhook-fail': !item.ok }">
+            {{ when(item.createdAt) }} · {{ webhookLabel(item) }} · {{ item.ok ? '전송됨' : '실패 ' + item.error }}
+          </li>
+        </ul>
 
         <h2>신청 내용</h2>
         <dl class="order-facts">

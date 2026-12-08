@@ -287,6 +287,18 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
         name: file.name, type: file.type, size: file.size, position: file.position,
       })),
       profiles: JSON.parse(order.payload).profiles || null,
+      webhookLog: webhookRows.all(order.id).map(row => {
+        let detail = {}
+        try { detail = JSON.parse(row.detail || '{}') } catch { detail = {} }
+        return {
+          event: detail.event || '',
+          ok: Boolean(detail.ok),
+          error: detail.error || '',
+          attempts: detail.attempts || 0,
+          to: detail.to || '',
+          createdAt: row.created_at,
+        }
+      }),
     }
     if (!withBody) return summary
     return { ...summary, payload: JSON.parse(order.payload), consents: JSON.parse(order.consents), events }
@@ -439,7 +451,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     const bank = bankInstructions()
     const summary = { id, number, status: 'awaiting_payment', groom: payload.groom, bride: payload.bride,
       profiles: payload.profiles, weddingDate: payload.date, email: payload.email, phone: payload.phone, amount, createdAt: now }
-    void notifyNewOrder(summary)
+    deliverWebhook(id, { event: 'order.created', ...summary })
     json(res, 201, {
       number,
       status: 'awaiting_payment',
@@ -473,25 +485,53 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     return files
   }
 
-  async function notifyNewOrder(summary) {
-    const url = process.env.ORDER_WEBHOOK_URL?.trim()
+  const statusWebhookTargets = new Set(['payment_confirmed', 'revision_requested', 'publish_review'])
+  const webhookRows = db.prepare(`SELECT detail, created_at FROM order_events WHERE order_id = ? AND kind = 'webhook' ORDER BY id DESC LIMIT 8`)
+
+  function recordWebhook(orderId, payload, ok, error, attempts) {
+    insertEvent.run(orderId, 'webhook', JSON.stringify({
+      event: payload.event,
+      ok,
+      error: error ? String(error).slice(0, 300) : '',
+      attempts,
+      to: payload.to || '',
+    }), Date.now())
+  }
+
+  function deliverWebhook(orderId, payload, { required = false } = {}) {
+    const url = process.env.ORDER_WEBHOOK_URL?.trim() || ''
     const secret = process.env.ORDER_WEBHOOK_SECRET || ''
-    if (!url) return
-    if (!secret) {
-      console.error('주문 알림 웹훅 주소는 있지만 서명 비밀키가 없습니다.')
+    if (!url || !secret) {
+      if (required || (url && !secret)) {
+        recordWebhook(orderId, payload, false, url ? '서명 비밀키(ORDER_WEBHOOK_SECRET)가 없습니다.' : '웹훅 주소(ORDER_WEBHOOK_URL)가 없습니다.', 0)
+      }
       return
     }
-    const body = JSON.stringify({ event: 'order.created', ...summary })
-    try {
-      await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Movieday-Signature': signOrderWebhook(body, secret) },
-        body,
-        signal: AbortSignal.timeout(5000),
-      })
-    } catch (error) {
-      console.error('주문 알림 웹훅을 보내지 못했습니다.', error instanceof Error ? error.message : '')
-    }
+    const body = JSON.stringify(payload)
+    const signature = signOrderWebhook(body, secret)
+    void (async () => {
+      let error = ''
+      for (let attempt = 1; attempt <= 3; attempt += 1) {
+        try {
+          const response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Movieday-Signature': signature },
+            body,
+            signal: AbortSignal.timeout(2000),
+          })
+          if (response.ok) {
+            recordWebhook(orderId, payload, true, '', attempt)
+            return
+          }
+          error = 'HTTP ' + response.status
+        } catch (cause) {
+          error = cause instanceof Error ? cause.message : '웹훅을 보내지 못했습니다.'
+        }
+        if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 300 * attempt))
+      }
+      console.error('주문 웹훅을 보내지 못했습니다.', payload.event, error)
+      recordWebhook(orderId, payload, false, error, 3)
+    })()
   }
 
   function list(req, res) {
@@ -538,6 +578,15 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
         ? now + fileRetentionMs : order.files_purge_at
       updateStatus.run(status, revisionCount, filesPurgeAt, now, id)
       insertEvent.run(id, 'status', JSON.stringify({ from: order.status, to: status, note: note.trim() }), now)
+      if (order.status !== status) {
+        deliverWebhook(id, {
+          event: 'order.status_changed',
+          orderId: id,
+          from: order.status,
+          to: status,
+          changedAt: now,
+        }, { required: statusWebhookTargets.has(status) })
+      }
       detail(res, id)
     })
   }
@@ -545,7 +594,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
   async function uploadGenerated(req, res, id) {
     if (!sameSite(req)) throw new OrderError(403, '관리자 화면에서 올려 주세요.')
     requireOrder(id)
-    const form = await formFrom(req, generatedVideoBytes + 1024 * 1024)
+    const form = await formFrom(req, generatedVideoBytes + 2 * 1024 * 1024)
     const role = String(form.get('role') || '')
     const image = generatedImageRoles.includes(role)
     const video = generatedVideoRoles.includes(role)
@@ -553,7 +602,9 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     const entry = form.get('file')
     if (!entry || typeof entry === 'string' || !entry.size) throw new OrderError(400, '파일을 첨부해 주세요.')
     const limit = video ? generatedVideoBytes : generatedImageBytes
-    if (entry.size > limit) throw new OrderError(413, '파일이 너무 큽니다.')
+    if (entry.size > limit) {
+      throw new OrderError(413, video ? '영상은 60MB까지 올릴 수 있습니다.' : '이미지는 12MB까지 올릴 수 있습니다.')
+    }
     const bytes = Buffer.from(await entry.arrayBuffer())
     const type = image ? imageKind(bytes) : isMp4(bytes) ? 'video/mp4' : ''
     if (!type) throw new OrderError(400, image ? 'JPEG, PNG, WebP 이미지를 올려 주세요.' : 'MP4 영상을 올려 주세요.')
@@ -669,7 +720,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       draft.mapPin = copyFile(id, oneFile(id, 'map-pin'), invitationId)
       draft.groomPortrait = copyFile(id, oneFile(id, 'groom-portrait'), invitationId)
       draft.bridePortrait = copyFile(id, oneFile(id, 'bride-portrait'), invitationId)
-      draft.video = copyFile(id, oneFile(id, 'invitation-video'), invitationId)
+      draft.video = copyFile(id, oneFile(id, 'assembled-video') || oneFile(id, 'invitation-video'), invitationId)
       draft.videoPoster = copyFile(id, poster, invitationId)
       draft.groomProfileVideo = copyFile(id, oneFile(id, 'groom-video'), invitationId)
       draft.brideProfileVideo = copyFile(id, oneFile(id, 'bride-video'), invitationId)

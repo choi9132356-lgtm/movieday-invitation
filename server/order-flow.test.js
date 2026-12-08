@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHmac } from 'node:crypto'
 import { createServer as createNetServer } from 'node:net'
 import { createServer } from 'node:http'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -6,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
-import { compileProfile, consentVersion, profileLimits } from '../src/order-shared.js'
+import { compileProfile, consentVersion, generatedVideoBytes, profileLimits } from '../src/order-shared.js'
 import { invitationRoutes } from './invitations.js'
 import { resetOrderLimits, signOrderWebhook } from './orders.js'
 
@@ -102,6 +103,13 @@ async function listen(t, env = {}) {
     auth: { authorization: 'Basic ' + Buffer.from('admin:test-pass').toString('base64') },
   }
 }
+
+test('webhook signatures are HMAC-SHA256 of the raw body', () => {
+  const body = JSON.stringify({ event: 'order.status_changed', orderId: 'abc', from: 'awaiting_payment', to: 'payment_confirmed', changedAt: 10 })
+  const expected = 'sha256=' + createHmac('sha256', 'status-secret').update(body).digest('hex')
+  assert.equal(signOrderWebhook(body, 'status-secret'), expected)
+  assert.ok(generatedVideoBytes >= 60 * 1024 * 1024)
+})
 
 test('profile card text is stored as structured fields with card limits', () => {
   const card = compileProfile(profile('김민준'), { required: true, who: '신랑' })
@@ -419,4 +427,140 @@ test('customer mail sends only when SMTP is configured and the owner asks', asyn
   assert.equal(messages.length, 1)
   const encoded = messages[0].split('\r\n\r\n').slice(1).join('').split('\r\n.\r\n')[0].replace(/\s/g, '')
   assert.match(Buffer.from(encoded, 'base64').toString('utf8'), /모바일 청첩장/)
+})
+
+test('status changes notify the bot without personal data', async t => {
+  const hooks = []
+  const hook = createServer(async (req, res) => {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    hooks.push({ signature: req.headers['x-movieday-signature'], body: Buffer.concat(chunks).toString('utf8') })
+    res.writeHead(204)
+    res.end()
+  })
+  await new Promise(resolve => hook.listen(0, '127.0.0.1', resolve))
+  t.after(() => hook.close())
+  const { base, auth } = await listen(t, {
+    ORDER_WEBHOOK_URL: 'http://127.0.0.1:' + hook.address().port + '/hook',
+    ORDER_WEBHOOK_SECRET: 'status-secret',
+  })
+  const created = await (await fetch(base + '/api/orders', { method: 'POST', body: orderForm() })).json()
+  const order = (await (await fetch(base + '/api/admin/orders', { headers: auth })).json()).orders
+    .find(item => item.number === created.number)
+
+  async function change(status) {
+    const before = hooks.length
+    const response = await fetch(base + '/api/admin/orders/' + order.id, {
+      method: 'PUT',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify({ status }),
+    })
+    assert.equal(response.status, 200)
+    const start = Date.now()
+    while (hooks.length === before && Date.now() - start < 3000) await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(hooks.length, before + 1)
+    const item = hooks.at(-1)
+    assert.equal(item.signature, signOrderWebhook(item.body, 'status-secret'))
+    const payload = JSON.parse(item.body)
+    assert.deepEqual(Object.keys(payload).sort(), ['changedAt', 'event', 'from', 'orderId', 'to'])
+    assert.equal(payload.event, 'order.status_changed')
+    assert.equal(payload.orderId, order.id)
+    assert.equal(payload.to, status)
+    assert.equal(payload.email, undefined)
+    assert.equal(item.body.includes('guest@example.com'), false)
+    assert.equal(item.body.includes('김민준'), false)
+    return payload
+  }
+
+  assert.equal((await change('payment_confirmed')).from, 'awaiting_payment')
+  assert.equal((await change('revision_requested')).from, 'payment_confirmed')
+  assert.equal((await change('publish_review')).from, 'revision_requested')
+})
+
+test('a failed status webhook stays on the order for the owner to see', async t => {
+  const hook = createServer((req, res) => {
+    res.writeHead(500)
+    res.end()
+  })
+  await new Promise(resolve => hook.listen(0, '127.0.0.1', resolve))
+  t.after(() => hook.close())
+  const { base, auth } = await listen(t, {
+    ORDER_WEBHOOK_URL: 'http://127.0.0.1:' + hook.address().port + '/hook',
+    ORDER_WEBHOOK_SECRET: 'status-secret',
+  })
+  const created = await (await fetch(base + '/api/orders', { method: 'POST', body: orderForm() })).json()
+  const listed = await (await fetch(base + '/api/admin/orders', { headers: auth })).json()
+  const order = listed.orders.find(item => item.number === created.number)
+  assert.equal((await fetch(base + '/api/admin/orders/' + order.id, {
+    method: 'PUT',
+    headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ status: 'payment_confirmed' }),
+  })).status, 200)
+  let failure
+  const start = Date.now()
+  while (!failure && Date.now() - start < 5000) {
+    const detail = await (await fetch(base + '/api/admin/orders/' + order.id, { headers: auth })).json()
+    failure = detail.webhookLog.find(item => item.event === 'order.status_changed' && item.ok === false)
+    if (!failure) await new Promise(resolve => setTimeout(resolve, 40))
+  }
+  assert.equal(failure.attempts, 3)
+  assert.match(failure.error, /HTTP 500/)
+  assert.equal(failure.to, 'payment_confirmed')
+})
+
+test('confirming payment without a webhook URL is shown as a failure', async t => {
+  const { base, auth } = await listen(t, { ORDER_WEBHOOK_URL: undefined, ORDER_WEBHOOK_SECRET: undefined })
+  const created = await (await fetch(base + '/api/orders', { method: 'POST', body: orderForm() })).json()
+  const order = (await (await fetch(base + '/api/admin/orders', { headers: auth })).json()).orders
+    .find(item => item.number === created.number)
+  await fetch(base + '/api/admin/orders/' + order.id, {
+    method: 'PUT',
+    headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ status: 'payment_confirmed' }),
+  })
+  const detail = await (await fetch(base + '/api/admin/orders/' + order.id, { headers: auth })).json()
+  const failure = detail.webhookLog.find(item => item.event === 'order.status_changed')
+  assert.equal(failure.ok, false)
+  assert.match(failure.error, /ORDER_WEBHOOK_URL/)
+})
+
+test('uploaded character media fills the invitation draft', async t => {
+  const { base, auth } = await listen(t, { ORDER_WEBHOOK_URL: undefined, ORDER_WEBHOOK_SECRET: undefined })
+  const created = await (await fetch(base + '/api/orders', { method: 'POST', body: orderForm() })).json()
+  const order = (await (await fetch(base + '/api/admin/orders', { headers: auth })).json()).orders
+    .find(item => item.number === created.number)
+  async function upload(role, file) {
+    const form = new FormData()
+    form.set('role', role)
+    form.set('file', file)
+    const response = await fetch(base + '/api/admin/orders/' + order.id + '/files', { method: 'POST', headers: auth, body: form })
+    assert.equal(response.status, 200, role)
+  }
+  for (const role of ['main', 'mansion', 'groom-card', 'bride-card', 'groom-portrait', 'bride-portrait']) {
+    await upload(role, new File([jpeg], role + '.jpg', { type: 'image/jpeg' }))
+  }
+  for (const role of ['groom-video', 'bride-video', 'invitation-video', 'assembled-video']) {
+    await upload(role, new File([mp4], role + '.mp4', { type: 'video/mp4' }))
+  }
+  const drafted = await (await fetch(base + '/api/admin/orders/' + order.id + '/draft', { method: 'POST', headers: auth })).json()
+  const draft = (await (await fetch(base + '/api/admin/drafts', { headers: auth })).json())
+    .find(item => item.id === drafted.invitationId)
+  assert.equal(draft.cover.name, 'main.jpg')
+  assert.equal(draft.video.name, 'assembled-video.mp4')
+  assert.equal(draft.videoPoster.name, 'mansion.jpg')
+  assert.equal(draft.groomProfileImage.name, 'groom-card.jpg')
+  assert.equal(draft.brideProfileImage.name, 'bride-card.jpg')
+  assert.equal(draft.groomProfileVideo.name, 'groom-video.mp4')
+  assert.equal(draft.brideProfileVideo.name, 'bride-video.mp4')
+  assert.equal(draft.groomPortrait.name, 'groom-portrait.jpg')
+  assert.equal(draft.bridePortrait.name, 'bride-portrait.jpg')
+  assert.equal(draft.profiles.groom.job, '디자이너')
+  assert.equal((await fetch(base + '/api/admin/orders/' + order.id, {
+    method: 'PUT', headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ status: 'image_review' }),
+  })).status, 200)
+  assert.equal((await fetch(base + '/api/admin/orders/' + order.id, {
+    method: 'PUT', headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ status: 'video_production' }),
+  })).status, 200)
 })

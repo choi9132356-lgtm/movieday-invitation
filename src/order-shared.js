@@ -104,7 +104,7 @@ export const galleryPhotoLimit = 20
 export const customerImageBytes = 8 * 1024 * 1024
 export const orderBodyBytes = 48 * 1024 * 1024
 export const generatedImageBytes = 12 * 1024 * 1024
-export const generatedVideoBytes = 80 * 1024 * 1024
+export const generatedVideoBytes = 64 * 1024 * 1024
 export const fileRetentionDays = 30
 export const pageRetentionMonths = 6
 export const freeRevisions = 1
@@ -117,7 +117,7 @@ export const generatedImageRoles = [
   'groom-portrait', 'bride-portrait', 'video-poster',
 ]
 
-export const generatedVideoRoles = ['groom-video', 'bride-video', 'invitation-video']
+export const generatedVideoRoles = ['groom-video', 'bride-video', 'invitation-video', 'assembled-video']
 
 export const roleLabels = {
   'groom-face': '신랑 얼굴 사진',
@@ -134,7 +134,8 @@ export const roleLabels = {
   'video-poster': '영상 썸네일',
   'groom-video': '신랑 소개 영상',
   'bride-video': '신부 소개 영상',
-  'invitation-video': '초대 영상',
+  'invitation-video': '15초 초대 영상',
+  'assembled-video': '합본 영상',
 }
 
 export function seoulDate(now = new Date()) {

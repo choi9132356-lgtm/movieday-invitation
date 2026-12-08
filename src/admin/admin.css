@@ -79,6 +79,8 @@ dialog.admin-preview { width: min(100% - 1.5rem, 30rem); max-height: 90dvh; max-
 .order-photos img { width: 6.5rem; height: 6.5rem; object-fit: cover; border-radius: .4rem; background: #e7eee8; }
 .order-photos figcaption { font-size: .75rem; }
 .order-mail textarea { width: 100%; }
+.order-webhook { margin: 0; padding-left: 1.1rem; }
+.order-webhook-fail { color: #922b29; font-weight: 700; }
 .profile-sheets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
 .profile-sheets article { border: 1px solid #d8bd94; border-radius: 1rem; padding: .9rem 1rem; background: #fffaf1; }
 .profile-sheet-role { margin: 0; color: #805b2e; font-size: .8rem; }
