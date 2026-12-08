@@ -219,7 +219,7 @@ async function copyText(text) {
         <p class="admin-note">{{ selected.groom }} · {{ selected.bride }} · {{ selected.weddingDate }} {{ selected.payload.time }} · {{ selected.priceLabel }}</p>
         <p v-if="!bank?.configured" class="admin-note">입금 계좌 환경변수가 비어 있습니다. 고객 화면에는 계좌 대신 안내 대기 문구가 나갑니다.</p>
         <p v-else class="admin-note">안내 계좌 {{ bank.name }} {{ bank.account }} {{ bank.holder }}</p>
-        <p v-if="selected.revisionCount > 1" class="admin-note">무료 수정 1회를 넘겼습니다. 추가 수정은 약관대로 따로 안내해 주세요. (누적 {{ selected.revisionCount }}회)</p>
+        <p v-if="selected.revisionCount > 0" class="admin-note">수정 상태로 바뀐 횟수 {{ selected.revisionCount }}회. 고객 화면에서는 수정 신청을 받지 않습니다.</p>
         <p class="admin-note">사진 삭제 예정 {{ when(selected.filesPurgeAt) }} · 청첩장 페이지 정리일 {{ selected.pagePurgeOn }}</p>
 
         <div class="admin-grid">

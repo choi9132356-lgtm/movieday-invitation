@@ -12,6 +12,7 @@ const route = invitationRoutes({ directory: process.env.DATA_DIR || '.invitation
 const types = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.mp4': 'video/mp4',
+  '.woff2': 'font/woff2',
 }
 
 async function renderInvitationPage(req, res, id, invitation) {

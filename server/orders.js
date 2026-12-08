@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { validatedAccounts } from './guestbook.js'
 import { sendMail, mailSettings } from './mail.js'
 import { invitationUrl } from '../src/invitation-url.js'
+import { contactChannelsText, studioContacts } from '../src/contacts.js'
 import {
   addMonths, compileProfile, consentVersion, customerImageBytes, defaultGreeting, deliverableStatuses,
   facePhotoLimit, fileRetentionMs, formatKrw, freeRevisions, galleryPhotoLimit, generatedImageBytes,
@@ -393,6 +394,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       fileRetentionDays: 30,
       pageRetentionMonths,
       freeRevisions,
+      contacts: studioContacts(),
     })
   }
 
@@ -960,19 +962,10 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
   }
 
   async function requestRevision(req, res, token) {
-    const order = orderFromToken(token)
-    if (order.revision_count >= freeRevisions) throw new OrderError(409, '무료 수정 1회를 이미 사용했습니다.')
-    if (order.status !== 'completed') throw new OrderError(409, '완성된 청첩장만 수정을 요청할 수 있습니다.')
-    const input = await readJson(req)
-    const note = typeof input?.note === 'string' ? input.note.trim().slice(0, 300) : ''
-    if (!note) throw new OrderError(400, '수정할 내용을 입력해 주세요.')
-    const now = Date.now()
-    updateStatus.run('revision_requested', order.revision_count + 1, order.files_purge_at, '', now, order.id)
-    insertEvent.run(order.id, 'status', JSON.stringify({ from: 'completed', to: 'revision_requested', note }), now)
-    deliverWebhook(order.id, {
-      event: 'revision_requested', orderId: order.id, from: 'completed', to: 'revision_requested', changedAt: now, note,
-    }, { required: true })
-    json(res, 200, publicOrder(readOrder.get(order.id), req))
+    await readJson(req).catch(() => null)
+    orderFromToken(token)
+    const channels = contactChannelsText(studioContacts())
+    throw new OrderError(403, '고객 화면에서는 수정을 신청할 수 없습니다. 이미지·영상이 깨졌거나 입력하신 이름, 날짜, 장소와 다르게 나온 경우에만 ' + channels + ' 로 알려 주세요. 입력 실수는 다시 만들지 않습니다.')
   }
 
   async function uploadCharacterDraft(req, res, id) {

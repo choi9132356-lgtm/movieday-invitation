@@ -1,5 +1,6 @@
 <script setup>
 import { onMounted, ref } from 'vue'
+import ContactBlock from './ContactBlock.vue'
 import './order.css'
 
 const number = ref('')
@@ -37,13 +38,15 @@ async function lookup() {
         <a href="/order">청첩장 신청</a>
       </header>
       <h1>신청 내역 찾기</h1>
-      <p class="order-lead">주문번호와 신청할 때 남긴 전화번호 또는 이메일을 입력하면 진행 화면으로 이동합니다.</p>
+      <p class="order-lead">주문번호와, 신청할 때 남긴 전화번호 또는 이메일이 맞으면 진행 화면으로 이동합니다. 맞지 않으면 같은 안내만 나옵니다.</p>
       <form class="order-grid" @submit.prevent="lookup">
-        <p v-if="error" class="order-error" role="alert">{{ error }}</p>
         <label>주문번호<input v-model="number" required maxlength="20" autocomplete="off" placeholder="MD251208-AB3K"></label>
-        <label>전화번호 또는 이메일<input v-model="contact" required maxlength="120" autocomplete="tel"></label>
+        <label>전화번호 또는 이메일<input v-model="contact" required maxlength="120" autocomplete="tel" placeholder="010-0000-0000"></label>
+        <p v-if="error" class="order-error" role="alert">{{ error }}</p>
         <button class="order-submit" type="submit" :disabled="sending">{{ sending ? '찾는 중…' : '내 주문 보기' }}</button>
       </form>
+      <p class="order-note">신청 직후 받은 진행 주소가 있으면 그 주소가 더 빠릅니다. 메일이 설정된 경우 주문번호와 진행 주소가 메일로도 갑니다.</p>
+      <ContactBlock />
     </div>
   </div>
 </template>

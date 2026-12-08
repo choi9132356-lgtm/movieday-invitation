@@ -27,7 +27,7 @@ export const statusHint = {
   producing: '고르신 시안으로 청첩장과 영상을 만들고 있습니다.',
   completed: '청첩장이 준비되었습니다.',
   failed: '제작 중 문제가 생겼습니다. 아래 안내를 확인해 주세요.',
-  revision_requested: '수정 요청을 접수했습니다. 다시 만들고 있습니다.',
+  revision_requested: '제작 결과를 다시 확인하고 있습니다.',
   cancelled: '이 주문은 취소되었습니다.',
 }
 
@@ -120,7 +120,7 @@ export const generatedImageBytes = 12 * 1024 * 1024
 export const generatedVideoBytes = 64 * 1024 * 1024
 export const fileRetentionDays = 30
 export const pageRetentionMonths = 6
-export const freeRevisions = 1
+export const freeRevisions = 0
 export const fileRetentionMs = fileRetentionDays * 24 * 60 * 60 * 1000
 
 export const customerRoles = ['groom-face', 'bride-face', 'gallery']

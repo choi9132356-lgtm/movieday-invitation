@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
+import { studioContacts } from '../src/contacts.js'
 import { compileProfile, consentVersion, generatedVideoBytes, profileLimits } from '../src/order-shared.js'
 import { invitationRoutes } from './invitations.js'
 import { resetOrderLimits, signOrderWebhook } from './orders.js'
@@ -760,15 +761,30 @@ test('the customer picks a draft and the site publishes the invitation', async t
   assert.equal(guest.brideProfileImage.name, 'bride-card.jpg')
   const done = await (await fetch(base + receipt.statusPath.replace('/order/s/', '/api/orders/access/'))).json()
   assert.equal(done.invitationUrl.endsWith('/w/' + delivered.invitationId), true)
-  assert.equal(done.canRevise, true)
-  const revised = await (await fetch(base + receipt.statusPath.replace('/order/s/', '/api/orders/access/') + '/revision', {
+  assert.equal(done.canRevise, false)
+  assert.equal(done.status, 'completed')
+  const revisedResponse = await fetch(base + receipt.statusPath.replace('/order/s/', '/api/orders/access/') + '/revision', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ note: '신랑 머리를 더 짧게' }),
-  })).json()
-  assert.equal(revised.status, 'revision_requested')
-  const again = await (await fetch(base + receipt.statusPath.replace('/order/s/', '/api/orders/access/') + '/revision', {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ note: '한 번 더' }),
-  })).json()
-  assert.match(again.error, /무료 수정/)
+  })
+  const revised = await revisedResponse.json()
+  assert.equal(revisedResponse.status, 403)
+  assert.doesNotMatch(revised.error, /무료 수정/)
+  assert.match(revised.error, /입력 실수/)
+  assert.match(revised.error, /choi9132356@gmail.com/)
+  assert.match(revised.error, /https:\/\/open\.kakao\.com\/o\/sIMtr0Ci/)
+  const still = await (await fetch(base + receipt.statusPath.replace('/order/s/', '/api/orders/access/'))).json()
+  assert.equal(still.status, 'completed')
+})
+
+test('order info exposes the default inquiry channels', async (t) => {
+  const { base } = await listen(t)
+  const info = await (await fetch(base + '/api/order-info')).json()
+  const contacts = studioContacts()
+  assert.equal(info.contacts.email, contacts.email)
+  assert.equal(info.contacts.emailHref, 'mailto:choi9132356@gmail.com')
+  assert.equal(info.contacts.instagramHandle, '@moviedaystudio')
+  assert.equal(info.contacts.instagramUrl, 'https://ig.me/m/moviedaystudio')
+  assert.equal(info.contacts.kakaoUrl, 'https://open.kakao.com/o/sIMtr0Ci')
+  assert.equal(info.freeRevisions, 0)
 })
