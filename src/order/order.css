@@ -55,6 +55,9 @@
   box-shadow: none;
 }
 .order-page fieldset {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   border: 0;
   margin: .9rem 0 0;
   padding: 1.05rem 1rem 1.15rem;
@@ -62,7 +65,15 @@
   border-radius: 1.2rem;
   box-shadow: var(--shadow);
 }
-.order-page legend { padding: 0 0 .7rem; font-weight: 650; letter-spacing: -0.03em; font-size: 1.02rem; }
+.order-page legend {
+  display: block;
+  width: 100%;
+  margin: 0 0 .7rem;
+  padding: 0;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  font-size: 1.02rem;
+}
 .order-grid { display: grid; gap: .85rem; }
 .order-page label { display: grid; gap: .38rem; font-size: .9rem; font-weight: 600; letter-spacing: -0.02em; }
 .order-field-name { display: flex; align-items: baseline; gap: .4rem; }
@@ -109,7 +120,7 @@
 .legal-section { margin-top: 1.15rem; padding: 1.05rem 1rem .2rem; background: var(--paper); border-radius: 1.2rem; box-shadow: var(--shadow); }
 .legal-section p { white-space: pre-wrap; }
 .order-account { padding: .9rem; margin-top: .35rem; border: 1px solid var(--line); border-radius: 1rem; box-shadow: none; background: var(--field); }
-.order-account legend { font-size: .95rem; padding-bottom: .45rem; }
+.order-account legend { font-size: .95rem; margin-bottom: .45rem; }
 .order-drafts { display: grid; gap: 1rem; margin-top: 1rem; }
 .order-drafts article { background: var(--paper); border: 1px solid rgba(36, 32, 28, .06); border-radius: 1.2rem; padding: .55rem; box-shadow: var(--shadow); }
 .order-drafts img { width: 100%; border-radius: .9rem; background: #efeae3; }
