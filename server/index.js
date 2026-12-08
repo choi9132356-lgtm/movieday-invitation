@@ -3,6 +3,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { extname, resolve, sep } from 'node:path'
 import { invitationRoutes, sendRange } from './invitations.js'
+import { resolvePublicPath } from './public-paths.js'
 
 import { invitationHtml } from './invitation-html.js'
 import { logMailEnv } from './mail.js'
@@ -41,9 +42,12 @@ async function staticPage(req, res) {
     res.writeHead(405)
     return res.end()
   }
-  const normalized = path.length > 1 ? path.replace(/\/$/, '') : path
-  const appPage = ['/', '/order', '/order/lookup', '/terms', '/privacy', '/refund'].includes(normalized) || admin
-    || /^\/order\/s\/[a-f0-9]{32}$/.test(normalized)
+  const route = resolvePublicPath(path)
+  if (route.type === 'redirect' && ['GET', 'HEAD'].includes(req.method)) {
+    res.writeHead(302, { Location: route.location, 'Cache-Control': 'no-store' })
+    return res.end()
+  }
+  const appPage = route.type === 'app'
   const file = resolve(root, appPage ? 'index.html' : '.' + path)
   const info = file.startsWith(root + sep) && await stat(file).catch(() => null)
   if (!info?.isFile()) {

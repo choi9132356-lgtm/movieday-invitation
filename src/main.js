@@ -26,9 +26,13 @@ if (path === '/admin') {
   }).catch(error => {
     document.querySelector('#app').textContent = error instanceof TypeError ? '청첩장을 불러오지 못했습니다.' : error.message
   })
+} else if (path === '/') {
+  location.replace('/order')
+} else if (path === '/sample') {
+  fetch('/api/home-accounts').then(response => response.ok ? response.json() : null)
+    .catch(() => null).then(homeAccounts => createApp(App, { invitationId: 'home', homeAccounts }).mount('#app'))
 } else if (location.protocol === 'file:') {
   createApp(App, { preview: true }).mount('#app')
 } else {
-  fetch('/api/home-accounts').then(response => response.ok ? response.json() : null)
-    .catch(() => null).then(homeAccounts => createApp(App, { invitationId: 'home', homeAccounts }).mount('#app'))
+  document.querySelector('#app').textContent = '페이지를 찾을 수 없습니다.'
 }
