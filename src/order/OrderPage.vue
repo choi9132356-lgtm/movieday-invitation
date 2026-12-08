@@ -225,6 +225,7 @@ async function sendOrder() {
       <template v-if="result">
         <h1>신청이 접수되었습니다</h1>
         <p class="order-lead">입금이 확인된 뒤에 제작을 시작합니다. 주문번호를 입금 메모에 적어 주세요.</p>
+        <p class="order-beta">지금은 베타 테스트 기간이에요. 결제는 계좌이체로만 받을 수 있어요.</p>
         <section class="order-result" aria-labelledby="order-number-title">
           <h2 id="order-number-title">주문번호</h2>
           <p><strong>{{ result.number }}</strong></p>
@@ -248,13 +249,14 @@ async function sendOrder() {
         <h1>애니메이션 청첩장 신청</h1>
         <p class="order-lead">얼굴 사진으로 캐릭터를 만들고, 모바일 청첩장 링크를 제작합니다. 제작비는 {{ priceLabel }}이고, 계좌이체로 입금한 뒤에 시작합니다.</p>
         <ol class="order-steps" aria-label="진행 순서">
-          <li>내용 입력</li>
+          <li class="current">내용 입력</li>
           <li>내용 확인</li>
           <li>계좌이체</li>
           <li>시안 선택</li>
           <li>완성</li>
         </ol>
         <p class="order-price">입금이 확인되면 시안 2장 중 하나를 고르고, 그 시안으로 청첩장과 초대 영상이 만들어집니다. 이름, 예식 일시, 예식장은 영상·자막·내레이션에 입력한 그대로 들어갑니다. 신청 후 입력 실수는 고칠 수 없고, 저희 실수로 잘못 나온 경우에만 다시 만듭니다. 걸리는 시간은 진행 화면의 상태로 안내합니다.</p>
+        <p class="order-beta">지금은 베타 테스트 기간이에요. 결제는 계좌이체로만 받을 수 있어요.</p>
         <p v-if="closed" class="order-error" role="status">오늘은 신청이 마감되었습니다. 내일 다시 신청해 주세요.</p>
         <p v-if="error" class="order-error" role="alert">{{ error }}</p>
 
@@ -264,7 +266,8 @@ async function sendOrder() {
           <div class="order-grid">
             <label>{{ person.label }} 이름 <span class="order-counter">{{ chars(form.profiles[person.key].name) }}/{{ profileLimits.name }}</span><input v-model.trim="form.profiles[person.key].name" required maxlength="10" :data-field="person.key + '-name'" :autocomplete="person.key === 'groom' ? 'name' : 'off'"></label>
             <label>직업 <span class="order-counter">{{ chars(form.profiles[person.key].job) }}/{{ profileLimits.job }}</span><input v-model.trim="form.profiles[person.key].job" required maxlength="15" :data-field="person.key + '-job'"></label>
-            <label v-for="index in 3" :key="index">취미 {{ index }} <span class="order-counter">{{ chars(form.profiles[person.key].hobbies[index - 1]) }}/{{ profileLimits.hobby }}</span> <span v-if="index > 1" class="order-note">선택</span>
+            <label v-for="index in 3" :key="index">
+              <span class="order-field-name">취미 {{ index }} <span v-if="index > 1" class="order-note">선택</span><span class="order-counter">{{ chars(form.profiles[person.key].hobbies[index - 1]) }}/{{ profileLimits.hobby }}</span></span>
               <input v-model.trim="form.profiles[person.key].hobbies[index - 1]" :required="index === 1" maxlength="12" :data-field="index === 1 ? person.key + '-hobby' : undefined">
             </label>
             <label>성격·특징

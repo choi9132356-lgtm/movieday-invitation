@@ -100,7 +100,8 @@ async function choose() {
           <p>주문번호 <strong>{{ order.number }}</strong></p>
           <p>{{ order.groom }} · {{ order.bride }}<br>{{ order.weddingDate }}</p>
           <template v-if="order.status === 'awaiting_payment'">
-            <p>금액 {{ order.priceLabel }} · 계좌이체만 받습니다.</p>
+            <p class="order-beta">지금은 베타 테스트 기간이에요. 결제는 계좌이체로만 받을 수 있어요.</p>
+            <p>금액 {{ order.priceLabel }}</p>
             <template v-if="order.bank?.configured">
               <p>은행 {{ order.bank.name }}<br>계좌 {{ order.bank.account }}<br>예금주 {{ order.bank.holder }}</p>
               <p>입금 메모에 <strong>{{ order.memo }}</strong>를 적어 주세요. 입금이 확인되면 시안을 만들기 시작합니다.</p>
