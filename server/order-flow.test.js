@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { studioContacts } from '../src/contacts.js'
 import { compileProfile, consentVersion, generatedVideoBytes, profileLimits } from '../src/order-shared.js'
-import { invitationRoutes } from './invitations.js'
+import { invitationRoutes, publicInvitation } from './invitations.js'
 import { resetOrderLimits, signOrderWebhook } from './orders.js'
 
 const jpeg = Buffer.from(
@@ -38,6 +38,7 @@ function orderDetails(extra = {}) {
     venue: '메이 가든',
     hall: '2층',
     address: '서울특별시 중구 세종대로 110',
+    ordererName: '김 주문',
     email: 'Guest@Example.com',
     phone: '010-1234-5678',
     greeting: '',
@@ -104,6 +105,17 @@ async function listen(t, env = {}) {
     auth: { authorization: 'Basic ' + Buffer.from('admin:test-pass').toString('base64') },
   }
 }
+
+test('a public invitation does not include the orderer contact', () => {
+  const view = publicInvitation({
+    groom: '김민준', bride: '이서연', email: 'guest@example.com', phone: '010-1234-5678', ordererName: '김주문', orderer: '김주문',
+  })
+  assert.equal(view.groom, '김민준')
+  assert.equal(view.email, undefined)
+  assert.equal(view.phone, undefined)
+  assert.equal(view.ordererName, undefined)
+  assert.equal(view.orderer, undefined)
+})
 
 test('webhook signatures are HMAC-SHA256 of the raw body', () => {
   const body = JSON.stringify({ event: 'order.status_changed', orderId: 'abc', from: 'awaiting_payment', to: 'payment_confirmed', changedAt: 10 })
@@ -205,6 +217,8 @@ test('an order can be placed, reviewed, and turned into a draft invitation', asy
   const order = queue.orders.find(item => item.number === receipt.number)
   assert.ok(order)
   assert.equal(order.email, 'guest@example.com')
+  assert.equal(order.ordererName, '김 주문')
+  assert.equal(order.phone, '010-1234-5678')
   assert.equal(order.statusUrl, base + receipt.statusPath)
   assert.equal(order.profiles.bride.job, '디자이너')
   assert.deepEqual(order.profiles.bride.traits, ['조용하지만 웃음이 많아요.', '약속을 잘 지켜요.'])
@@ -277,6 +291,8 @@ test('an order can be placed, reviewed, and turned into a draft invitation', asy
   const guest = await (await fetch(base + '/api/invitations/' + draft.id)).json()
   assert.equal(guest.groom, '김민준')
   assert.equal(guest.email, undefined)
+  assert.equal(guest.phone, undefined)
+  assert.equal(guest.ordererName, undefined)
   assert.equal(guest.profiles.bride.name, '이서연')
   assert.equal((await fetch(base + '/api/media/' + draft.photos[0].id)).status, 200)
 
@@ -448,33 +464,40 @@ test('customer mail sends only when SMTP is configured and the owner asks', asyn
   assert.match(receiptMail, /\/order\/s\/[a-f0-9]{32}/)
 })
 
-test('a customer can find their order with the number and phone or email', async t => {
+test('a customer can find orders by orderer name and phone', async t => {
   const { base } = await listen(t, { ORDER_LOOKUP_PER_HOUR: '4' })
   const created = await (await fetch(base + '/api/orders', { method: 'POST', body: orderForm() })).json()
-  const phone = await (await fetch(base + '/api/orders/lookup', {
+  const found = await (await fetch(base + '/api/orders/lookup', {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ number: created.number.toLowerCase(), contact: '01012345678' }),
+    body: JSON.stringify({ ordererName: '김주문', phone: '01012345678' }),
   })).json()
-  assert.equal(phone.statusPath, created.statusPath)
-  const email = await (await fetch(base + '/api/orders/lookup', {
+  assert.equal(found.statusPath, created.statusPath)
+  assert.equal(found.matches.length, 1)
+  const wrongPhone = await fetch(base + '/api/orders/lookup', {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ number: created.number, contact: 'GUEST@example.com' }),
+    body: JSON.stringify({ ordererName: '김 주문', phone: '01099998888' }),
+  })
+  const wrongName = await fetch(base + '/api/orders/lookup', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ordererName: '이주문', phone: '010-1234-5678' }),
+  })
+  assert.equal(wrongPhone.status, 404)
+  assert.equal(wrongName.status, 404)
+  assert.equal((await wrongPhone.json()).error, (await wrongName.json()).error)
+  const again = await (await fetch(base + '/api/orders', {
+    method: 'POST', body: orderForm({ date: '2027-06-01' }),
   })).json()
-  assert.equal(email.statusPath, created.statusPath)
-  const wrong = await fetch(base + '/api/orders/lookup', {
+  const list = await (await fetch(base + '/api/orders/lookup', {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ number: created.number, contact: '01099998888' }),
-  })
-  const missing = await fetch(base + '/api/orders/lookup', {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ number: 'MD000101-AAAA', contact: 'guest@example.com' }),
-  })
-  assert.equal(wrong.status, 404)
-  assert.equal(missing.status, 404)
-  assert.equal((await wrong.json()).error, (await missing.json()).error)
+    body: JSON.stringify({ ordererName: '  김  주문  ', phone: '010-1234-5678' }),
+  })).json()
+  assert.equal(list.statusPath, again.statusPath)
+  assert.equal(list.matches.length, 2)
+  assert.equal(list.matches[0].weddingDate, '2027-06-01')
+  assert.equal(list.matches[0].groom, '김민준')
   const limited = await fetch(base + '/api/orders/lookup', {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ number: created.number, contact: 'guest@example.com' }),
+    body: JSON.stringify({ ordererName: '김주문', phone: '01012345678' }),
   })
   assert.equal(limited.status, 429)
 })
@@ -761,6 +784,13 @@ test('the customer picks a draft and the site publishes the invitation', async t
   assert.equal(guest.brideProfileImage.name, 'bride-card.jpg')
   const done = await (await fetch(base + receipt.statusPath.replace('/order/s/', '/api/orders/access/'))).json()
   assert.equal(done.invitationUrl.endsWith('/w/' + delivered.invitationId), true)
+  assert.equal(done.manageUrl.startsWith(done.invitationUrl + '#manage='), true)
+  assert.equal(done.email, undefined)
+  assert.equal(done.phone, undefined)
+  assert.equal(done.ordererName, undefined)
+  assert.equal(guest.email, undefined)
+  assert.equal(guest.phone, undefined)
+  assert.equal(guest.ordererName, undefined)
   assert.equal(done.canRevise, false)
   assert.equal(done.status, 'completed')
   const revisedResponse = await fetch(base + receipt.statusPath.replace('/order/s/', '/api/orders/access/') + '/revision', {

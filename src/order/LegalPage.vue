@@ -14,7 +14,7 @@ onMounted(() => { document.title = doc.value.title + ' | 무비데이' })
     <div class="order-wrap">
       <header>
         <a href="/order">청첩장 신청</a>
-        <a href="/">홈</a>
+        <a href="/order">홈</a>
       </header>
       <p class="draft-banner">{{ legalDraftNote }}</p>
       <h1>{{ doc.title }}</h1>

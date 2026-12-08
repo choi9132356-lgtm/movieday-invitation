@@ -244,8 +244,9 @@ async function copyText(text) {
 
         <h2>신청 내용</h2>
         <dl class="order-facts">
+          <div><dt>주문자</dt><dd>{{ selected.ordererName || '—' }}</dd></div>
+          <div><dt>휴대폰</dt><dd>{{ selected.phone }}</dd></div>
           <div><dt>이메일</dt><dd>{{ selected.email }}</dd></div>
-          <div><dt>전화</dt><dd>{{ selected.phone }}</dd></div>
           <div><dt>예식장</dt><dd>{{ selected.payload.venue }} {{ selected.payload.hall }}</dd></div>
           <div><dt>주소</dt><dd>{{ selected.payload.address }}</dd></div>
           <div><dt>지하철</dt><dd>{{ selected.payload.subway || '—' }}</dd></div>
