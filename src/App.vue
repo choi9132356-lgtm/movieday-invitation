@@ -69,7 +69,7 @@ const copyDialog = ref()
 const photoDialog = ref()
 const qrDialog = ref()
 const photoIndex = ref(0)
-const initialPhotoCount = 10
+const initialPhotoCount = 9
 const galleryExpanded = ref(false)
 const remainingPhotos = Math.max(0, photos.length - initialPhotoCount)
 const visiblePhotos = computed(() => galleryExpanded.value ? photos : photos.slice(0, initialPhotoCount))
@@ -78,11 +78,21 @@ const qrMessage = ref('')
 let clock
 let statusTimer
 
+let revealer
 onMounted(() => {
   if (!props.preview) document.title = title + ' | 무비데이'
   clock = setInterval(() => { now.value = new Date() }, 1000)
+  const motionOk = window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches && 'IntersectionObserver' in window
+  if (motionOk) {
+    document.documentElement.classList.add('mv-motion')
+    revealer = new IntersectionObserver(entries => entries.forEach(entry => {
+      if (entry.isIntersecting) { entry.target.classList.add('in'); revealer.unobserve(entry.target) }
+    }), { threshold: .05, rootMargin: '0px 0px -6% 0px' })
+    document.querySelectorAll('.page .section').forEach(section => revealer.observe(section))
+  }
 })
 onUnmounted(() => {
+  revealer?.disconnect()
   clearInterval(clock)
   clearTimeout(statusTimer)
 })
@@ -141,6 +151,13 @@ function showPhoto(index) {
   photoDialog.value.showModal()
 }
 
+let swipeX = 0
+function swipeStart(event) { swipeX = event.changedTouches[0].clientX }
+function swipeEnd(event) {
+  const delta = event.changedTouches[0].clientX - swipeX
+  if (Math.abs(delta) > 48 && photos.length > 1) changePhoto(delta < 0 ? 1 : -1)
+}
+
 function changePhoto(direction) {
   photoIndex.value = (photoIndex.value + direction + photos.length) % photos.length
 }
@@ -164,7 +181,6 @@ function navigateSection(event) {
       <span>{{ couple.groom }} ♥ {{ couple.bride }}</span>
     </a>
     <nav aria-label="청첩장 메뉴">
-      <a v-if="greeting.length" href="#greeting">인사말</a>
       <a v-if="photos.length" href="#gallery">갤러리</a>
       <a href="#location">오시는 길</a>
       <a v-if="accounts.length" href="#accounts">마음</a>
@@ -200,8 +216,9 @@ function navigateSection(event) {
           controls playsinline preload="none" @playing="videoStarted = true" @error="videoFailed = true">
           브라우저에서 영상 재생을 지원하지 않습니다.
         </video>
+        <img v-if="!videoStarted" class="video-poster" :src="video.poster || coverImage" alt="" loading="lazy">
         <button v-if="!videoStarted" type="button" class="video-play" @click="playInvitation">
-          초대 영상 보기
+          <span>초대 영상 보기</span>
         </button>
       </div>
       <p v-else class="video-placeholder">{{ videoFailed ? '영상을 불러올 수 없어요.' : '초대 영상은 아직 공개되지 않았어요.' }}</p>
@@ -226,8 +243,8 @@ function navigateSection(event) {
           </tr>
         </tbody>
       </table>
-      <p class="countdown">{{ countdown }}</p>
-      <a class="button calendar-download" :href="calendarFile" download="wedding.ics">캘린더에 추가</a>
+      <p class="countdown">{{ dayCount > 0 ? '결혼식까지 ' + dayCount + '일' : countdown }}</p>
+      <a class="button primary calendar-download" :href="calendarFile" download="wedding.ics">캘린더에 추가</a>
       </div>
     </section>
 
@@ -282,17 +299,25 @@ function navigateSection(event) {
     <section v-if="accounts.length" id="accounts" class="section" aria-labelledby="accounts-title">
       <p class="eyebrow">WITH LOVE</p>
       <h2 id="accounts-title">마음 전하실 곳</h2>
+      <p class="accounts-intro">참석이 어려워 직접 축하를 전하지 못하는 분들을 위해<br>계좌번호를 안내드립니다.<br>너그러운 마음으로 양해 부탁드립니다.</p>
       <div class="accounts">
-        <section v-for="side in ['신랑', '신부'].filter(label => accounts.some(account => account.side.startsWith(label)))" :key="side" class="account-side" :class="{ 'account-bride': side === '신부' }">
-          <h3>{{ side }} 측</h3>
-          <div class="account-portrait" aria-hidden="true"><img :src="portraits[side]" alt="" loading="lazy"></div>
-          <div class="account-cards">
-            <div v-for="account in accounts.filter(item => item.side.startsWith(side))" :key="account.side" class="account-card">
-              <p><strong>{{ account.holder || account.side }}</strong><br>{{ account.bank }}<br>{{ account.number }}</p>
-              <button class="button" type="button" @click="copy(account.number, '계좌번호')">복사</button>
-            </div>
-          </div>
-        </section>
+        <details v-for="side in ['신랑', '신부'].filter(label => accounts.some(account => account.side.startsWith(label)))" :key="side" class="account-side" :class="{ 'account-bride': side === '신부' }">
+          <summary>
+            <img class="account-avatar" :src="portraits[side]" alt="" loading="lazy">
+            <span>{{ side }} 측 계좌번호</span>
+            <span class="account-chevron" aria-hidden="true"></span>
+          </summary>
+          <ul class="account-list">
+            <li v-for="account in accounts.filter(item => item.side.startsWith(side))" :key="account.side">
+              <p>
+                <span class="account-role">{{ account.side }}</span>
+                <span class="account-holder">{{ account.holder || account.side }}</span>
+                <span class="account-number">{{ account.bank }} {{ account.number }}</span>
+              </p>
+              <button class="button" type="button" :aria-label="(account.holder || account.side) + ' 계좌번호 복사'" @click="copy(account.number, '계좌번호')">복사</button>
+            </li>
+          </ul>
+        </details>
       </div>
     </section>
 
@@ -317,12 +342,12 @@ function navigateSection(event) {
 
   <p class="toast" role="status" :class="{ visible: status }">{{ status }}</p>
 
-  <dialog ref="photoDialog" class="photo-dialog" aria-label="갤러리 사진" @keydown.left="changePhoto(-1)" @keydown.right="changePhoto(1)">
+  <dialog ref="photoDialog" class="photo-dialog" aria-label="갤러리 사진" @keydown.left="changePhoto(-1)" @keydown.right="changePhoto(1)" @touchstart.passive="swipeStart" @touchend.passive="swipeEnd">
     <form method="dialog"><button class="button" autofocus>닫기</button></form>
     <img v-if="photos.length" :src="photos[photoIndex].src" :alt="photos[photoIndex].alt" loading="lazy">
     <div v-if="photos.length > 1" class="actions">
       <button class="button" type="button" @click="changePhoto(-1)">이전</button>
-      <span aria-live="polite">{{ photoIndex + 1 }} / {{ photos.length }}</span>
+      <span class="photo-count" aria-live="polite">{{ photoIndex + 1 }} / {{ photos.length }}</span>
       <button class="button" type="button" @click="changePhoto(1)">다음</button>
     </div>
   </dialog>
