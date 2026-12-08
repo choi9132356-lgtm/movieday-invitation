@@ -238,7 +238,7 @@ function navigateSection(event) {
     </section>
 
     <section id="film" class="section film" aria-labelledby="video-title">
-      <img class="storybook-sticker cats-sticker" src="/storybook/cats-heart.webp" alt="" loading="lazy">
+      <img class="rings-sticker" src="/img/rings-3d.png" alt="" width="900" height="316" loading="lazy">
       <p class="eyebrow">WEDDING FILM</p>
       <h2 id="video-title">영상으로 전하는 초대</h2>
       <div v-if="video.src && !videoFailed" class="video-frame">
