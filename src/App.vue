@@ -89,7 +89,6 @@ let revealer
 let sectionSpy
 const activeSection = ref('cover')
 const navItems = computed(() => [
-  { id: 'greeting', label: '인사말', show: greeting.value.length > 0 },
   { id: 'film', label: '영상', show: true },
   { id: 'gallery', label: '갤러리', show: photos.value.length > 0 },
   { id: 'location', label: '오시는 길', show: true },
