@@ -8,6 +8,7 @@ import { downloadKeepsake } from './keepsake.js'
 import { orderRoutes } from './orders.js'
 import { activeTransport } from './mail.js'
 import { createGmailRoutes, runWithMailDirectory, useMailDirectory } from './gmail.js'
+import { coupleEditRoutes } from './couple-edit.js'
 import { compileProfile } from '../src/order-shared.js'
 
 const idPattern = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
@@ -59,6 +60,7 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
   const mediaBytes = db.prepare('SELECT substr(contents, ?, ?) AS bytes FROM media WHERE id = ?')
   const mediaList = db.prepare('SELECT id FROM media WHERE owner = ?')
   const remove = db.prepare('DELETE FROM media WHERE id = ?')
+  const couple = coupleEditRoutes({ db, json, record, upsert, insertMedia: insert, removeMedia: remove, mediaList })
 
   const deleted = db.prepare('SELECT id FROM deleted_invitations WHERE id = ?')
   const rememberDeletion = db.prepare('INSERT INTO deleted_invitations VALUES (?)')
@@ -254,6 +256,8 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
       res.setHeader('Cache-Control', 'no-store')
     }
     if (path.startsWith('/api/admin/gmail/')) return gmail(req, res, path)
+    const coupleResponse = couple(req, res, path)
+    if (coupleResponse) return coupleResponse
     if (await orders(req, res, path)) return
     if (req.method === 'GET' && path === '/api/admin/drafts') {
       return json(res, 200, list.all().map(row => ({ ...JSON.parse(row.draft), published: Boolean(row.published) })))

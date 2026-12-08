@@ -151,8 +151,8 @@ async function choose() {
             <input :value="order.invitationUrl" readonly aria-label="하객에게 보낼 링크" @focus="$event.target.select()">
             <button type="button" @click="copyLink(order.invitationUrl, 'guest')">{{ copied === 'guest' ? '복사했습니다' : '복사' }}</button>
           </p>
-          <h2>신랑신부 관리용 링크</h2>
-          <p class="order-note">방명록 댓글 삭제용입니다. 남에게 공유하지 마세요.</p>
+          <h2>청첩장 수정·방명록 관리 링크</h2>
+          <p class="order-note">사진, 인사말, 계좌, 오시는 길과 방명록을 관리합니다. 남에게 공유하지 마세요.</p>
           <p class="order-link-row">
             <input :value="order.manageUrl" readonly aria-label="신랑신부 관리용 링크" @focus="$event.target.select()">
             <button type="button" @click="copyLink(order.manageUrl, 'manage')">{{ copied === 'manage' ? '복사했습니다' : '복사' }}</button>

@@ -412,9 +412,9 @@ async function showPreview() {
             </div>
           </div>
           <div class="admin-share-row">
-            <button v-if="!managerLink" type="button" @click="getManagerLink(draft.id)">신랑·신부용 댓글 관리 링크 보기</button>
+            <button v-if="!managerLink" type="button" @click="getManagerLink(draft.id)">청첩장 수정·방명록 관리 링크 보기</button>
             <template v-else>
-              <label>신랑·신부용 댓글 관리 링크
+              <label>청첩장 수정·방명록 관리 링크
                 <input :value="managerLink" readonly @focus="$event.target.select()">
               </label>
               <div class="admin-actions">
