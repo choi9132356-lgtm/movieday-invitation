@@ -2,7 +2,12 @@
 
 사장님이 할 일은 입금확인 하나입니다. 그 다음부터는 이 문서의 알림과 API로 이어집니다. 인증은 HTTP Basic, 사용자 이름은 `admin`, 비밀번호는 서버 변수 `ADMIN_PASSWORD`입니다.
 
-알림 본문은 HMAC-SHA256으로 서명합니다. 헤더는 `X-Movieday-Signature: sha256=<본문 그대로의 hex>`입니다. 비밀키는 `ORDER_WEBHOOK_SECRET`, 주소는 `ORDER_WEBHOOK_URL`입니다. 응답을 기다리지 않고, 실패하면 짧게 두 번 더 시도합니다. 실패 내용은 관리자 주문 화면에 남습니다.
+알림 본문은 HMAC-SHA256으로 서명합니다. 비밀키는 `ORDER_WEBHOOK_SECRET`, 주소는 `ORDER_WEBHOOK_URL`입니다. `Content-Type`은 `application/json`입니다. 같은 서명을 두 헤더로 보냅니다.
+
+- `X-Movieday-Signature: sha256=<본문 그대로의 hex>`
+- `X-Hub-Signature-256: sha256=<같은 hex>` (GitHub 방식)
+
+응답을 기다리지 않고, 실패하면 짧게 두 번 더 시도합니다. 실패 내용은 관리자 주문 화면에 남습니다.
 
 ## 웹훅
 
@@ -11,8 +16,28 @@
 입금확인. 제작을 시작하는 신호입니다.
 
 ```json
-{"event":"payment_confirmed","orderId":"<uuid>","from":"awaiting_payment","to":"payment_confirmed","changedAt":1710000000000}
+{"event":"payment_confirmed","orderId":"<uuid>","from":"awaiting_payment","to":"payment_confirmed","changedAt":1710000000000,"source":"api"}
 ```
+
+`source`는 누가 입금확인으로 바꿨는지입니다. 관리자 화면이면 `admin`, 봇이 Basic 인증으로 바꾸면 `api`입니다. 봇이 직접 바꾼 알림을 다시 처리하지 않으려면 `source`가 `admin`일 때만 제작을 시작하면 됩니다. 같은 상태로 한 번 더 바꿔도 알림은 다시 나가지 않습니다.
+
+봇은 입금대기 주문에 바로 아래 둘 중 하나를 넣을 수 있습니다.
+
+```sh
+curl -u "admin:$ADMIN_PASSWORD" \
+  -H 'Content-Type: application/json' \
+  -d '{"status":"payment_confirmed"}' \
+  -X PUT \
+  "https://invite.movieday.co.kr/api/admin/orders/$ORDER_ID"
+
+curl -u "admin:$ADMIN_PASSWORD" \
+  -H 'Content-Type: application/json' \
+  -d '{"status":"generating_drafts"}' \
+  -X PUT \
+  "https://invite.movieday.co.kr/api/admin/orders/$ORDER_ID"
+```
+
+주문 JSON의 `statusUrl`은 고객 진행 주소입니다. 채팅에서 그 주소를 안내할 때 씁니다. Origin이나 `Sec-Fetch-Site` 헤더는 넣지 않습니다.
 
 고객이 시안을 골랐을 때.
 
@@ -26,7 +51,7 @@
 {"event":"revision_requested","orderId":"<uuid>","from":"completed","to":"revision_requested","changedAt":1710000000000,"note":"신랑 머리를 더 짧게"}
 ```
 
-`note`는 없을 수 있습니다. 새 주문 알림 `order.created`는 `{event, orderId, number, createdAt}`만 있습니다. 제작 시작 신호로 쓰지 않습니다.
+`note`는 없을 수 있습니다. 새 주문이 들어올 때마다 `order.created`가 나갑니다. 사장님 채팅에 보이는 접수 알림이고, 본문은 `{event, orderId, number, createdAt}`입니다. 제작 시작 신호는 아닙니다.
 
 ## 상태
 

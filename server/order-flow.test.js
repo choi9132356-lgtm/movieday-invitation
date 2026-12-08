@@ -135,7 +135,12 @@ test('an order can be placed, reviewed, and turned into a draft invitation', asy
   const hook = createServer(async (req, res) => {
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
-    hooks.push({ signature: req.headers['x-movieday-signature'], body: Buffer.concat(chunks).toString('utf8') })
+    hooks.push({
+      signature: req.headers['x-movieday-signature'],
+      hub: req.headers['x-hub-signature-256'],
+      type: req.headers['content-type'],
+      body: Buffer.concat(chunks).toString('utf8'),
+    })
     res.writeHead(204)
     res.end()
   })
@@ -186,6 +191,8 @@ test('an order can be placed, reviewed, and turned into a draft invitation', asy
   await new Promise(resolve => setTimeout(resolve, 200))
   assert.equal(hooks.length, 1)
   assert.equal(hooks[0].signature, signOrderWebhook(hooks[0].body, 'test-secret'))
+  assert.equal(hooks[0].hub, hooks[0].signature)
+  assert.match(hooks[0].type, /^application\/json/)
   const hookBody = JSON.parse(hooks[0].body)
   assert.equal(hookBody.event, 'order.created')
   assert.equal(hookBody.number, receipt.number)
@@ -197,6 +204,7 @@ test('an order can be placed, reviewed, and turned into a draft invitation', asy
   const order = queue.orders.find(item => item.number === receipt.number)
   assert.ok(order)
   assert.equal(order.email, 'guest@example.com')
+  assert.equal(order.statusUrl, base + receipt.statusPath)
   assert.equal(order.profiles.bride.job, '디자이너')
   assert.deepEqual(order.profiles.bride.traits, ['조용하지만 웃음이 많아요.', '약속을 잘 지켜요.'])
   assert.equal(order.payload.accounts.groom.number, '000-0000-0001')
@@ -440,7 +448,12 @@ test('status changes notify the bot without personal data', async t => {
   const hook = createServer(async (req, res) => {
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
-    hooks.push({ signature: req.headers['x-movieday-signature'], body: Buffer.concat(chunks).toString('utf8') })
+    hooks.push({
+      signature: req.headers['x-movieday-signature'],
+      hub: req.headers['x-hub-signature-256'],
+      type: req.headers['content-type'],
+      body: Buffer.concat(chunks).toString('utf8'),
+    })
     res.writeHead(204)
     res.end()
   })
@@ -467,9 +480,13 @@ test('status changes notify the bot without personal data', async t => {
     assert.equal(hooks.length, before + 1)
     const item = hooks.at(-1)
     assert.equal(item.signature, signOrderWebhook(item.body, 'status-secret'))
+    assert.equal(item.hub, item.signature)
     const payload = JSON.parse(item.body)
-    assert.deepEqual(Object.keys(payload).sort(), ['changedAt', 'event', 'from', 'orderId', 'to'])
+    const keys = ['changedAt', 'event', 'from', 'orderId', 'to']
+    if (status === 'payment_confirmed') keys.push('source')
+    assert.deepEqual(Object.keys(payload).sort(), keys.sort())
     assert.equal(payload.event, status)
+    if (status === 'payment_confirmed') assert.equal(payload.source, 'api')
     assert.equal(payload.orderId, order.id)
     assert.equal(payload.to, status)
     assert.equal(payload.email, undefined)
@@ -575,6 +592,67 @@ test('uploaded character media fills the invitation draft', async t => {
     method: 'PUT', headers: { ...auth, 'content-type': 'application/json' },
     body: JSON.stringify({ status: 'producing' }),
   })).status, 200)
+})
+
+test('the bot can confirm a deposit from chat and read the customer link', async t => {
+  const hooks = []
+  const hook = createServer(async (req, res) => {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    hooks.push(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+    res.writeHead(204)
+    res.end()
+  })
+  await new Promise(resolve => hook.listen(0, '127.0.0.1', resolve))
+  t.after(() => hook.close())
+  const { base, auth } = await listen(t, {
+    ORDER_WEBHOOK_URL: 'http://127.0.0.1:' + hook.address().port + '/hook',
+    ORDER_WEBHOOK_SECRET: 'status-secret',
+  })
+  const first = await (await fetch(base + '/api/orders', { method: 'POST', body: orderForm() })).json()
+  const second = await (await fetch(base + '/api/orders', { method: 'POST', body: orderForm({ email: 'other@example.com' }) })).json()
+  const start = Date.now()
+  while (hooks.filter(item => item.event === 'order.created').length < 2 && Date.now() - start < 3000) {
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  assert.deepEqual(hooks.filter(item => item.event === 'order.created').map(item => item.number).sort(), [first.number, second.number].sort())
+  const listed = await (await fetch(base + '/api/admin/orders', { headers: auth })).json()
+  const order = listed.orders.find(item => item.number === first.number)
+  const other = listed.orders.find(item => item.number === second.number)
+  assert.equal(order.statusUrl, base + first.statusPath)
+  const confirmed = await fetch(base + '/api/admin/orders/' + order.id, {
+    method: 'PUT', headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ status: 'payment_confirmed' }),
+  })
+  assert.equal(confirmed.status, 200)
+  const fromAdmin = await fetch(base + '/api/admin/orders/' + other.id, {
+    method: 'PUT',
+    headers: { ...auth, 'content-type': 'application/json', origin: base, 'sec-fetch-site': 'same-origin' },
+    body: JSON.stringify({ status: 'payment_confirmed' }),
+  })
+  assert.equal(fromAdmin.status, 200)
+  const again = await fetch(base + '/api/admin/orders/' + order.id, {
+    method: 'PUT', headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ status: 'payment_confirmed' }),
+  })
+  assert.equal(again.status, 200)
+  const wait = Date.now()
+  while (hooks.filter(item => item.event === 'payment_confirmed').length < 1 && Date.now() - wait < 3000) {
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  await new Promise(resolve => setTimeout(resolve, 80))
+  const payments = hooks.filter(item => item.event === 'payment_confirmed')
+  assert.equal(payments.length, 2)
+  assert.equal(payments.find(item => item.orderId === order.id).source, 'api')
+  assert.equal(payments.find(item => item.orderId === other.id).source, 'admin')
+  const fresh = await (await fetch(base + '/api/orders', { method: 'POST', body: orderForm({ email: 'third@example.com' }) })).json()
+  const third = (await (await fetch(base + '/api/admin/orders', { headers: auth })).json()).orders
+    .find(item => item.number === fresh.number)
+  assert.equal((await fetch(base + '/api/admin/orders/' + third.id, {
+    method: 'PUT', headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ status: 'generating_drafts' }),
+  })).status, 200)
+  assert.equal((await (await fetch(base + '/api/admin/orders/' + third.id, { headers: auth })).json()).status, 'generating_drafts')
 })
 
 test('the customer picks a draft and the site publishes the invitation', async t => {

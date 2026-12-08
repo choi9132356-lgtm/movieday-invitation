@@ -296,7 +296,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     WHERE status = 'completed' AND invitation_id IS NOT NULL AND page_purged_at IS NULL`)
   const markPagePurged = db.prepare('UPDATE orders SET page_purged_at = ? WHERE id = ?')
 
-  function present(order, files, events, withBody) {
+  function present(order, files, events, withBody, req) {
     const summary = {
       id: order.id,
       number: order.number,
@@ -319,6 +319,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       pagePurgedAt: order.page_purged_at,
       createdAt: order.created_at,
       updatedAt: order.updated_at,
+      statusUrl: order.access_token ? originFor(req, '/order/s/' + order.access_token) : '',
       files: files.map(file => ({
         id: file.id, role: file.role, roleLabel: roleLabels[file.role] || file.role,
         name: file.name, type: file.type, size: file.size, position: file.position,
@@ -558,7 +559,11 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
         try {
           const response = await fetch(url, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Movieday-Signature': signature },
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Movieday-Signature': signature,
+              'X-Hub-Signature-256': signature,
+            },
             body,
             signal: AbortSignal.timeout(2000),
           })
@@ -592,18 +597,26 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       statuses: orderStatuses,
       bank: bankInstructions(),
       mailConfigured: mailSettings().configured,
-      orders: orders.map(order => present(order, grouped.get(order.id) || [], [], true)),
+      orders: orders.map(order => present(order, grouped.get(order.id) || [], [], true, req)),
     })
   }
 
-  function detail(res, id) {
+  function detail(req, res, id) {
     sweep(Date.now())
     const order = requireOrder(id)
     json(res, 200, present(order, filesFor.all(id), eventsFor.all(id).map(event => ({
       kind: event.kind,
       detail: event.detail,
       createdAt: event.created_at,
-    })), true))
+    })), true, req))
+  }
+
+  function changeSource(req) {
+    const site = req.headers['sec-fetch-site']
+    if (site === 'same-origin' || site === 'same-site') return 'admin'
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : ''
+    if (origin && URL.parse(origin)?.host === req.headers.host) return 'admin'
+    return 'api'
   }
 
   function setStatus(req, res, id) {
@@ -629,10 +642,11 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
           from: order.status,
           to: status,
           changedAt: now,
+          ...(status === 'payment_confirmed' ? { source: changeSource(req) } : {}),
           ...(status === 'revision_requested' && note.trim() ? { note: note.trim().slice(0, 300) } : {}),
         }, { required: true })
       }
-      detail(res, id)
+      detail(req, res, id)
     })
   }
 
@@ -665,7 +679,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       db.exec('ROLLBACK')
       throw error
     }
-    detail(res, id)
+    detail(req, res, id)
   }
 
   function downloadFile(req, res, orderId, fileId) {
@@ -833,7 +847,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     const now = Date.now()
     markNotified.run(now, now, id)
     insertEvent.run(id, 'delivered', 'manual', now)
-    detail(res, id)
+    detail(req, res, id)
   }
 
   async function readJson(req) {
@@ -963,7 +977,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       db.exec('ROLLBACK')
       throw error
     }
-    detail(res, id)
+    detail(req, res, id)
   }
 
   function asset(orderId, ...roles) {
@@ -1118,7 +1132,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       }
       const order = orderPath.exec(path)
       if (order && req.method === 'GET') {
-        detail(res, order[1])
+        detail(req, res, order[1])
         return true
       }
       if (order && req.method === 'PUT') {
