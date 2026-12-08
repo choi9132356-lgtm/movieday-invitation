@@ -3,7 +3,7 @@ import { publicOrigin } from '../src/invitation-url.js'
 const title = '무비데이 애니메이션 청첩장'
 const description = '얼굴 사진으로 만드는 캐릭터 모바일 청첩장'
 const pageUrl = publicOrigin + '/order'
-const imageUrl = publicOrigin + '/og/order.jpg'
+const imageUrl = publicOrigin + '/og/order-v2.jpg'
 
 function escapeHtml(value) {
   const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
@@ -18,8 +18,8 @@ export function orderPreviewHtml(template) {
     ['property', 'og:description', description],
     ['property', 'og:url', pageUrl],
     ['property', 'og:image', imageUrl],
-    ['property', 'og:image:width', '1200'],
-    ['property', 'og:image:height', '630'],
+    ['property', 'og:image:width', '1122'],
+    ['property', 'og:image:height', '1402'],
     ['name', 'twitter:card', 'summary_large_image'],
     ['name', 'twitter:title', title],
     ['name', 'twitter:description', description],
