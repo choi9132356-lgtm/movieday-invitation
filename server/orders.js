@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { validatedAccounts } from './guestbook.js'
-import { sendMail, mailSettings, logMailFailure, mailFailureFields } from './mail.js'
+import { sendMail, canSendMail, logMailFailure, mailFailureFields } from './mail.js'
 import { invitationUrl } from '../src/invitation-url.js'
 import { contactChannelsText, studioContacts } from '../src/contacts.js'
 import {
@@ -615,7 +615,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     json(res, 200, {
       statuses: orderStatuses,
       bank: bankInstructions(),
-      mailConfigured: mailSettings().configured,
+      mailConfigured: canSendMail(),
       orders: orders.map(order => present(order, grouped.get(order.id) || [], [], true, req)),
     })
   }
@@ -844,7 +844,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     if (!sameSite(req)) throw new OrderError(403, '관리자 화면에서 보내 주세요.')
     const order = requireOrder(id)
     const letter = { to: order.email, ...deliveryLinks(req, order) }
-    if (!mailSettings().configured) {
+    if (!canSendMail()) {
       return json(res, 200, { sent: false, configured: false, ...letter })
     }
     try {
@@ -875,7 +875,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
   }
 
   function sendOrderMail(req, to, letter, orderId) {
-    if (!mailSettings().configured) return
+    if (!canSendMail()) return
     void sendMail({ to, ...letter }).then(() => {
       const now = Date.now()
       markNotified.run(now, now, orderId)
@@ -1117,7 +1117,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     sendOrderMail(req, saved.email, customerLetter({
       groom: saved.groom, bride: saved.bride, guestUrl, manageUrl: guestUrl + '#manage=' + manageKey,
     }), id)
-    json(res, 200, { invitationId, invitationUrl: guestUrl, status: 'completed', emailed: mailSettings().configured })
+    json(res, 200, { invitationId, invitationUrl: guestUrl, status: 'completed', emailed: canSendMail() })
   }
 
   const orderPath = /^\/api\/admin\/orders\/([0-9a-f-]{36})$/

@@ -6,6 +6,8 @@ import { bytesPerMiB, uploadLimitMiB } from '../src/upload-limit.js'
 import { guestbookRoutes, validatedAccounts } from './guestbook.js'
 import { downloadKeepsake } from './keepsake.js'
 import { orderRoutes } from './orders.js'
+import { activeTransport } from './mail.js'
+import { createGmailRoutes, runWithMailDirectory, useMailDirectory } from './gmail.js'
 import { compileProfile } from '../src/order-shared.js'
 
 const idPattern = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
@@ -33,6 +35,7 @@ function validSchedule({ date, time }) {
 
 export function invitationRoutes({ directory, password, renderInvitationPage }) {
   mkdirSync(directory, { recursive: true })
+  useMailDirectory(directory)
   const databasePath = join(directory, 'invitations.sqlite')
   const db = new DatabaseSync(databasePath)
   db.exec(`
@@ -46,6 +49,7 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
   const record = db.prepare('SELECT draft, published FROM invitations WHERE id = ?')
   const guestbook = guestbookRoutes(db, record, idPattern, json)
   const orders = orderRoutes({ db, json, sameSite, databasePath, sendRange })
+  const gmail = createGmailRoutes({ json, sameSite, transport: activeTransport })
   const list = db.prepare('SELECT draft, published IS NOT NULL AS published FROM invitations ORDER BY updated DESC')
   const upsert = db.prepare(`INSERT INTO invitations VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE
     SET draft = excluded.draft, published = excluded.published, updated = excluded.updated`)
@@ -233,8 +237,9 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
     return json(res, 200, { ...draft, published: Boolean(published) })
   }
 
-  return async (req, res, next) => {
+  return async (req, res, next) => runWithMailDirectory(directory, async () => {
     const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname)
+    if (req.method === 'GET' && path === '/api/admin/gmail/callback') return gmail(req, res, path)
     const admin = /^\/admin(?:\/orders)?\/?$/.test(path) || path.startsWith('/api/admin/')
     if (admin && !secret) {
       if (path.startsWith('/api/admin/')) return json(res, 503, { error: '관리자 비밀번호 설정이 필요합니다.' })
@@ -248,6 +253,7 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
       }
       res.setHeader('Cache-Control', 'no-store')
     }
+    if (path.startsWith('/api/admin/gmail/')) return gmail(req, res, path)
     if (await orders(req, res, path)) return
     if (req.method === 'GET' && path === '/api/admin/drafts') {
       return json(res, 200, list.all().map(row => ({ ...JSON.parse(row.draft), published: Boolean(row.published) })))
@@ -289,7 +295,7 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
     }
     if (path.startsWith('/api/')) return json(res, 404, null)
     next()
-  }
+  })
 }
 
 export function publicInvitation(data) {
