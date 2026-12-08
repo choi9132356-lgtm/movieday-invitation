@@ -1,0 +1,832 @@
+import { createHmac, randomBytes, randomUUID } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
+import { validatedAccounts } from './guestbook.js'
+import { sendMail, mailSettings } from './mail.js'
+import { invitationUrl } from '../src/invitation-url.js'
+import {
+  addMonths, compileProfile, consentVersion, customerImageBytes, defaultGreeting, deliverableStatuses,
+  facePhotoLimit, fileRetentionMs, formatKrw, freeRevisions, galleryPhotoLimit, generatedImageBytes,
+  generatedImageRoles, generatedVideoBytes, generatedVideoRoles, optionalText, orderBodyBytes,
+  orderStatuses, pageRetentionMonths, roleLabels, seoulDate, seoulMidnight, statusLabel, textLimits,
+} from '../src/order-shared.js'
+import { zipEntries } from './zip.js'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+
+const extensions = new Map([['image/jpeg', 'jpg'], ['image/png', 'png'], ['image/webp', 'webp'], ['video/mp4', 'mp4']])
+const numberAlphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+const hourMs = 60 * 60 * 1000
+const attempts = new Map()
+const successes = new Map()
+let lastSweep = 0
+
+export function resetOrderLimits() {
+  attempts.clear()
+  successes.clear()
+  lastSweep = 0
+}
+
+export function signOrderWebhook(body, secret) {
+  return 'sha256=' + createHmac('sha256', secret).update(body).digest('hex')
+}
+
+class OrderError extends Error {
+  constructor(status, message, extra) {
+    super(message)
+    this.status = status
+    this.extra = extra
+  }
+}
+
+function boundedInt(name, fallback, max) {
+  const raw = process.env[name]
+  if (raw === undefined || raw === '') return fallback
+  if (!/^\d+$/.test(raw)) return fallback
+  const value = Number(raw)
+  return Number.isSafeInteger(value) && value <= max ? value : fallback
+}
+
+function orderPriceKrw() {
+  return boundedInt('ORDER_PRICE_KRW', 10000, 10_000_000)
+}
+
+function dailyOrderCap() {
+  return boundedInt('ORDER_DAILY_CAP', 20, 10_000)
+}
+
+function ordersPerHour() {
+  return boundedInt('ORDER_RATE_PER_HOUR', 5, 1000)
+}
+
+function attemptsPerHour() {
+  return boundedInt('ORDER_ATTEMPT_PER_HOUR', 30, 5000)
+}
+
+function bankInstructions() {
+  const name = (process.env.ORDER_BANK_NAME || '').trim().slice(0, 40)
+  const account = (process.env.ORDER_ACCOUNT_NUMBER || '').trim().slice(0, 60)
+  const holder = (process.env.ORDER_ACCOUNT_HOLDER || '').trim().slice(0, 40)
+  return { name, account, holder, configured: Boolean(name && account && holder) }
+}
+
+function clientIp(req) {
+  const forwarded = req.headers['x-forwarded-for']
+  const value = typeof forwarded === 'string' && forwarded ? forwarded.split(',')[0].trim() : req.socket?.remoteAddress
+  return (value || 'unknown').slice(0, 64)
+}
+
+function allow(map, ip, now, limit) {
+  const recent = (map.get(ip) || []).filter(time => now - time < hourMs)
+  if (recent.length >= limit) {
+    map.set(ip, recent)
+    return false
+  }
+  recent.push(now)
+  map.set(ip, recent)
+  return true
+}
+
+function validSchedule({ date, time }) {
+  return /^\d{4}-\d\d-\d\d$/.test(date) &&
+    !Number.isNaN(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date &&
+    /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)
+}
+
+function validEmail(value) {
+  return value.length <= textLimits.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) && !/[\r\n]/.test(value)
+}
+
+function validPhone(value) {
+  const digits = value.replace(/\D/g, '')
+  return value.length <= textLimits.phone && /^[+\d][\d\s-]{7,28}$/.test(value) && digits.length >= 9 && digits.length <= 15
+}
+
+function imageKind(buffer) {
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'image/jpeg'
+  if (buffer.length >= 8 && buffer[0] === 0x89 && buffer.toString('ascii', 1, 4) === 'PNG') return 'image/png'
+  if (buffer.length >= 12 && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') return 'image/webp'
+  return ''
+}
+
+function isMp4(buffer) {
+  return buffer.length > 12 && buffer.toString('ascii', 4, 8) === 'ftyp'
+}
+
+function safeName(name) {
+  const base = String(name || 'upload').split(/[/\\]/).pop().replace(/[\r\n"]/g, '').slice(0, 180)
+  return base || 'upload'
+}
+
+function contentDisposition(name, download) {
+  const ascii = name.replace(/[^\x20-\x7e]/g, '_') || 'file'
+  const encoded = encodeURIComponent(name).replace(/['()*]/g, character =>
+    '%' + character.charCodeAt(0).toString(16).toUpperCase())
+  const kind = download ? 'attachment' : 'inline'
+  return kind + '; filename="' + ascii.replace(/"/g, '') + "\"; filename*=UTF-8''" + encoded
+}
+
+function orderNumber(now) {
+  const day = seoulDate(now).slice(2).replaceAll('-', '')
+  const suffix = Array.from(randomBytes(4), byte => numberAlphabet[byte % numberAlphabet.length]).join('')
+  return 'MD' + day + '-' + suffix
+}
+
+async function readBody(req, limit) {
+  const declared = Number(req.headers['content-length'] || 0)
+  if (declared > limit) throw new OrderError(413, '첨부 용량이 너무 큽니다. 사진을 줄여 다시 올려 주세요.')
+  const chunks = []
+  let length = 0
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    length += chunk.length
+    if (length > limit) {
+      req.resume()
+      throw new OrderError(413, '첨부 용량이 너무 큽니다. 사진을 줄여 다시 올려 주세요.')
+    }
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks)
+}
+
+async function formFrom(req, limit) {
+  const body = await readBody(req, limit)
+  return new Response(body, { headers: { 'Content-Type': req.headers['content-type'] || '' } }).formData()
+}
+
+export function customerLetter({ groom, bride, guestUrl, manageUrl }) {
+  return {
+    subject: groom + ' · ' + bride + ' 님의 모바일 청첩장',
+    text: [
+      '안녕하세요, 무비데이스튜디오입니다.',
+      '',
+      groom + ' · ' + bride + ' 님의 모바일 청첩장 링크입니다.',
+      '',
+      '하객에게 보내실 링크',
+      guestUrl,
+      '',
+      '신랑·신부만 사용하시는 댓글 관리 링크입니다. 다른 분에게는 전달하지 마세요.',
+      manageUrl,
+      '',
+      '청첩장 페이지는 예식일로부터 6개월간 유지됩니다.',
+      '문의가 있으면 이 메일로 답장해 주세요.',
+      '',
+      '무비데이스튜디오',
+    ].join('\n'),
+  }
+}
+
+export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS orders (
+      id TEXT PRIMARY KEY,
+      number TEXT NOT NULL UNIQUE,
+      status TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      consents TEXT NOT NULL,
+      amount INTEGER NOT NULL,
+      email TEXT NOT NULL,
+      phone TEXT NOT NULL,
+      groom TEXT NOT NULL,
+      bride TEXT NOT NULL,
+      wedding_date TEXT NOT NULL,
+      invitation_id TEXT,
+      revision_count INTEGER NOT NULL DEFAULT 0,
+      customer_notified_at INTEGER,
+      files_purge_at INTEGER,
+      files_purged_at INTEGER,
+      page_purged_at INTEGER,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS orders_status ON orders(status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS orders_created ON orders(created_at);
+    CREATE TABLE IF NOT EXISTS order_files (
+      id TEXT PRIMARY KEY,
+      order_id TEXT NOT NULL,
+      role TEXT NOT NULL,
+      name TEXT NOT NULL,
+      type TEXT NOT NULL,
+      contents BLOB NOT NULL,
+      position INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS order_files_order ON order_files(order_id, role, position);
+    CREATE TABLE IF NOT EXISTS order_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      detail TEXT,
+      created_at INTEGER NOT NULL
+    );
+  `)
+
+  const insertOrder = db.prepare(`INSERT INTO orders (
+    id, number, status, payload, consents, amount, email, phone, groom, bride, wedding_date,
+    invitation_id, revision_count, customer_notified_at, files_purge_at, files_purged_at, page_purged_at,
+    created_at, updated_at
+  ) VALUES (?, ?, 'awaiting_payment', ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, NULL, NULL, NULL, NULL, ?, ?)`)
+  const insertFile = db.prepare('INSERT INTO order_files VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+  const insertEvent = db.prepare('INSERT INTO order_events (order_id, kind, detail, created_at) VALUES (?, ?, ?, ?)')
+  const countToday = db.prepare('SELECT count(*) AS total FROM orders WHERE created_at >= ?')
+  const numberTaken = db.prepare('SELECT 1 FROM orders WHERE number = ?')
+  const listOrders = db.prepare(`SELECT * FROM orders WHERE (? = '' OR status = ?) ORDER BY created_at DESC LIMIT 200`)
+  const readOrder = db.prepare('SELECT * FROM orders WHERE id = ?')
+  const filesFor = db.prepare(`SELECT id, order_id, role, name, type, length(contents) AS size, position, created_at
+    FROM order_files WHERE order_id = ? ORDER BY role, position, created_at`)
+  const filesForMany = orderIds => orderIds.length
+    ? db.prepare(`SELECT id, order_id, role, name, type, length(contents) AS size, position, created_at
+        FROM order_files WHERE order_id IN (${orderIds.map(() => '?').join(',')}) ORDER BY role, position, created_at`).all(...orderIds)
+    : []
+  const eventsFor = db.prepare('SELECT kind, detail, created_at FROM order_events WHERE order_id = ? ORDER BY id')
+  const fileInfo = db.prepare('SELECT name, type, length(contents) AS size FROM order_files WHERE id = ? AND order_id = ?')
+  const fileBytes = db.prepare('SELECT substr(contents, ?, ?) AS bytes FROM order_files WHERE id = ?')
+  const updateStatus = db.prepare(`UPDATE orders SET status = ?, revision_count = ?, files_purge_at = ?, updated_at = ? WHERE id = ?`)
+  const markNotified = db.prepare('UPDATE orders SET customer_notified_at = ?, updated_at = ? WHERE id = ?')
+  const linkInvitation = db.prepare('UPDATE orders SET invitation_id = ?, updated_at = ? WHERE id = ?')
+  const copyMedia = db.prepare('INSERT INTO media (id, owner, type, contents) SELECT ?, ?, type, contents FROM order_files WHERE id = ?')
+  const insertInvitation = db.prepare('INSERT INTO invitations (id, draft, published, updated) VALUES (?, ?, NULL, ?)')
+  const invitationRow = db.prepare('SELECT id, published FROM invitations WHERE id = ?')
+  const rememberDeletion = db.prepare('INSERT OR IGNORE INTO deleted_invitations (id) VALUES (?)')
+  const deleteInvitation = db.prepare('DELETE FROM invitations WHERE id = ?')
+  const deleteMedia = db.prepare('DELETE FROM media WHERE owner = ?')
+  const deleteComments = db.prepare('DELETE FROM guestbook WHERE invitation = ?')
+  const deleteAccess = db.prepare('DELETE FROM guestbook_access WHERE invitation = ?')
+  const accessKey = db.prepare('SELECT key FROM guestbook_access WHERE invitation = ?')
+  const addAccess = db.prepare('INSERT OR IGNORE INTO guestbook_access (invitation, key) VALUES (?, ?)')
+  const expiredFiles = db.prepare(`SELECT id FROM orders WHERE files_purge_at IS NOT NULL AND files_purge_at <= ? AND files_purged_at IS NULL`)
+  const deleteOrderFiles = db.prepare('DELETE FROM order_files WHERE order_id = ?')
+  const markFilesPurged = db.prepare('UPDATE orders SET files_purged_at = ? WHERE id = ?')
+  const completedPages = db.prepare(`SELECT id, invitation_id, wedding_date FROM orders
+    WHERE status = 'completed' AND invitation_id IS NOT NULL AND page_purged_at IS NULL`)
+  const markPagePurged = db.prepare('UPDATE orders SET page_purged_at = ? WHERE id = ?')
+
+  function present(order, files, events, withBody) {
+    const summary = {
+      id: order.id,
+      number: order.number,
+      status: order.status,
+      statusLabel: statusLabel(order.status),
+      amount: order.amount,
+      priceLabel: formatKrw(order.amount),
+      groom: order.groom,
+      bride: order.bride,
+      weddingDate: order.wedding_date,
+      email: order.email,
+      phone: order.phone,
+      invitationId: order.invitation_id,
+      revisionCount: order.revision_count,
+      freeRevisionsLeft: Math.max(0, freeRevisions - order.revision_count),
+      customerNotifiedAt: order.customer_notified_at,
+      filesPurgeAt: order.files_purge_at,
+      filesPurgedAt: order.files_purged_at,
+      pagePurgeOn: addMonths(order.wedding_date, pageRetentionMonths),
+      pagePurgedAt: order.page_purged_at,
+      createdAt: order.created_at,
+      updatedAt: order.updated_at,
+      files: files.map(file => ({
+        id: file.id, role: file.role, roleLabel: roleLabels[file.role] || file.role,
+        name: file.name, type: file.type, size: file.size, position: file.position,
+      })),
+      profiles: JSON.parse(order.payload).profiles || null,
+    }
+    if (!withBody) return summary
+    return { ...summary, payload: JSON.parse(order.payload), consents: JSON.parse(order.consents), events }
+  }
+
+  function sweep(now) {
+    if (now - lastSweep < 10 * 60 * 1000) return
+    lastSweep = now
+    const today = seoulDate(new Date(now))
+    for (const order of expiredFiles.all(now)) {
+      deleteOrderFiles.run(order.id)
+      markFilesPurged.run(now, order.id)
+      insertEvent.run(order.id, 'files_purged', null, now)
+    }
+    for (const order of completedPages.all()) {
+      if (!/^\d{4}-\d\d-\d\d$/.test(order.wedding_date || '')) continue
+      if (addMonths(order.wedding_date, pageRetentionMonths) >= today) continue
+      if (deleteInvitation.run(order.invitation_id).changes) rememberDeletion.run(order.invitation_id)
+      deleteMedia.run(order.invitation_id)
+      deleteComments.run(order.invitation_id)
+      deleteAccess.run(order.invitation_id)
+      markPagePurged.run(now, order.id)
+      insertEvent.run(order.id, 'page_purged', order.invitation_id, now)
+    }
+  }
+
+  function requireOrder(id) {
+    const order = readOrder.get(id)
+    if (!order) throw new OrderError(404, '주문을 찾을 수 없습니다.')
+    return order
+  }
+
+  async function orderInfo(_req, res) {
+    sweep(Date.now())
+    const priceKrw = orderPriceKrw()
+    const cap = dailyOrderCap()
+    const used = countToday.get(seoulMidnight()).total
+    json(res, 200, {
+      priceKrw,
+      priceLabel: formatKrw(priceKrw),
+      bankConfigured: bankInstructions().configured,
+      dailyCap: cap,
+      remainingToday: Math.max(0, cap - used),
+      consentVersion,
+      defaultGreeting,
+      fileRetentionDays: 30,
+      pageRetentionMonths,
+      freeRevisions,
+    })
+  }
+
+  async function createOrder(req, res) {
+    const now = Date.now()
+    sweep(now)
+    if (!sameSite(req)) {
+      req.resume()
+      throw new OrderError(403, '청첩장 신청 화면에서 제출해 주세요.')
+    }
+    const ip = clientIp(req)
+    if (!allow(attempts, ip, now, attemptsPerHour())) {
+      req.resume()
+      throw new OrderError(429, '잠시 후 다시 신청해 주세요.', { reason: 'rate' })
+    }
+    const recentOrders = (successes.get(ip) || []).filter(time => now - time < hourMs)
+    if (recentOrders.length >= ordersPerHour()) {
+      req.resume()
+      throw new OrderError(429, '잠시 후 다시 신청해 주세요.', { reason: 'rate' })
+    }
+    const form = await formFrom(req, orderBodyBytes)
+    const input = JSON.parse(String(form.get('details') || ''))
+    const payload = {}
+    for (const [field, limit] of Object.entries(textLimits)) {
+      const missing = input[field] === undefined || input[field] === null
+      const value = missing ? '' : input[field]
+      if (typeof value !== 'string' || value.length > limit) throw new OrderError(400, '입력 내용을 확인해 주세요.')
+      payload[field] = value.trim()
+    }
+    try {
+      payload.profiles = {
+        groom: compileProfile(input.profiles?.groom, { required: true, who: '신랑' }),
+        bride: compileProfile(input.profiles?.bride, { required: true, who: '신부' }),
+      }
+    } catch (error) {
+      throw new OrderError(400, error instanceof Error ? error.message : '프로필 카드를 확인해 주세요.')
+    }
+    payload.groom = payload.profiles.groom.name
+    payload.bride = payload.profiles.bride.name
+    if (!payload.venue || !payload.address) throw new OrderError(400, '예식장과 주소는 필수입니다.')
+    if (!validSchedule(payload)) throw new OrderError(400, '예식 날짜와 시간을 확인해 주세요.')
+    if (!validEmail(payload.email)) throw new OrderError(400, '이메일 형식을 확인해 주세요.')
+    if (!validPhone(payload.phone)) throw new OrderError(400, '전화번호 형식을 확인해 주세요.')
+    payload.email = payload.email.toLowerCase()
+    if (!payload.greeting) {
+      payload.greeting = defaultGreeting
+      payload.greetingIsDefault = true
+    } else payload.greetingIsDefault = false
+    try {
+      payload.accounts = validatedAccounts(input.accounts)
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error
+      throw new OrderError(400, '계좌 정보를 확인해 주세요. 은행과 예금주는 40자, 계좌번호는 60자까지입니다.')
+    }
+    const consents = input.consents
+    if (consents?.version !== consentVersion || consents.terms !== true || consents.privacy !== true || consents.refund !== true) {
+      throw new OrderError(400, '약관, 개인정보, 환불 정책에 모두 동의해 주세요.')
+    }
+    const consentRecord = {
+      version: consentVersion,
+      terms: true,
+      privacy: true,
+      refund: true,
+      acceptedAt: now,
+      userAgent: String(req.headers['user-agent'] || '').slice(0, 300),
+    }
+    const groomFaces = await collectImages(form.getAll('groomFaces'), facePhotoLimit, '신랑 얼굴 사진')
+    const brideFaces = await collectImages(form.getAll('brideFaces'), facePhotoLimit, '신부 얼굴 사진')
+    const gallery = await collectImages(form.getAll('gallery'), galleryPhotoLimit, '갤러리 사진')
+    if (!groomFaces.length || !brideFaces.length) {
+      throw new OrderError(400, '신랑과 신부 얼굴 사진을 각각 1장 이상 올려 주세요.')
+    }
+    const amount = orderPriceKrw()
+    const id = randomUUID()
+    let number = ''
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const cap = dailyOrderCap()
+      if (countToday.get(seoulMidnight(new Date(now))).total >= cap) {
+        throw new OrderError(429, '오늘은 신청이 마감되었습니다. 내일 다시 신청해 주세요.', { reason: 'daily' })
+      }
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        number = orderNumber(new Date(now))
+        if (!numberTaken.get(number)) break
+        number = ''
+      }
+      if (!number) throw new OrderError(500, '주문번호를 만들지 못했습니다. 다시 신청해 주세요.')
+      insertOrder.run(id, number, JSON.stringify(payload), JSON.stringify(consentRecord), amount,
+        payload.email, payload.phone, payload.groom, payload.bride, payload.date, now, now)
+      storeFiles(id, 'groom-face', groomFaces, now)
+      storeFiles(id, 'bride-face', brideFaces, now)
+      storeFiles(id, 'gallery', gallery, now)
+      insertEvent.run(id, 'created', number, now)
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+    const recorded = (successes.get(ip) || []).filter(time => Date.now() - time < hourMs)
+    recorded.push(Date.now())
+    successes.set(ip, recorded)
+    const bank = bankInstructions()
+    const summary = { id, number, status: 'awaiting_payment', groom: payload.groom, bride: payload.bride,
+      profiles: payload.profiles, weddingDate: payload.date, email: payload.email, phone: payload.phone, amount, createdAt: now }
+    void notifyNewOrder(summary)
+    json(res, 201, {
+      number,
+      status: 'awaiting_payment',
+      statusLabel: statusLabel('awaiting_payment'),
+      amount,
+      priceLabel: formatKrw(amount),
+      bank,
+      memo: number,
+      greetingIsDefault: payload.greetingIsDefault,
+    })
+  }
+
+  function storeFiles(orderId, role, files, now) {
+    files.forEach((file, position) => {
+      insertFile.run(randomUUID(), orderId, role, file.name, file.type, file.bytes, position, now)
+    })
+  }
+
+  async function collectImages(entries, limit, label) {
+    const files = []
+    for (const entry of entries) {
+      if (!entry || typeof entry === 'string') continue
+      if (!entry.size) continue
+      if (entry.size > customerImageBytes) throw new OrderError(400, label + '은 한 장에 8MB 이하로 올려 주세요.')
+      const bytes = Buffer.from(await entry.arrayBuffer())
+      const type = imageKind(bytes)
+      if (!type) throw new OrderError(400, label + '은 JPEG, PNG, WebP 파일만 올릴 수 있어요.')
+      files.push({ name: safeName(entry.name), type, bytes })
+    }
+    if (files.length > limit) throw new OrderError(400, label + '은 ' + limit + '장까지 올릴 수 있어요.')
+    return files
+  }
+
+  async function notifyNewOrder(summary) {
+    const url = process.env.ORDER_WEBHOOK_URL?.trim()
+    const secret = process.env.ORDER_WEBHOOK_SECRET || ''
+    if (!url) return
+    if (!secret) {
+      console.error('주문 알림 웹훅 주소는 있지만 서명 비밀키가 없습니다.')
+      return
+    }
+    const body = JSON.stringify({ event: 'order.created', ...summary })
+    try {
+      await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Movieday-Signature': signOrderWebhook(body, secret) },
+        body,
+        signal: AbortSignal.timeout(5000),
+      })
+    } catch (error) {
+      console.error('주문 알림 웹훅을 보내지 못했습니다.', error instanceof Error ? error.message : '')
+    }
+  }
+
+  function list(req, res) {
+    sweep(Date.now())
+    const status = new URL(req.url, 'http://localhost').searchParams.get('status') || ''
+    if (status && !orderStatuses.some(item => item.id === status)) throw new OrderError(400, '주문 상태를 확인해 주세요.')
+    const orders = listOrders.all(status, status)
+    const grouped = new Map()
+    for (const file of filesForMany(orders.map(order => order.id))) {
+      const listForOrder = grouped.get(file.order_id) || []
+      listForOrder.push(file)
+      grouped.set(file.order_id, listForOrder)
+    }
+    json(res, 200, {
+      statuses: orderStatuses,
+      bank: bankInstructions(),
+      mailConfigured: mailSettings().configured,
+      orders: orders.map(order => present(order, grouped.get(order.id) || [], [], true)),
+    })
+  }
+
+  function detail(res, id) {
+    sweep(Date.now())
+    const order = requireOrder(id)
+    json(res, 200, present(order, filesFor.all(id), eventsFor.all(id).map(event => ({
+      kind: event.kind,
+      detail: event.detail,
+      createdAt: event.created_at,
+    })), true))
+  }
+
+  function setStatus(req, res, id) {
+    return readJson(req).then(input => {
+      if (!sameSite(req)) throw new OrderError(403, '관리자 화면에서 변경해 주세요.')
+      const order = requireOrder(id)
+      const status = input?.status
+      if (!orderStatuses.some(item => item.id === status)) throw new OrderError(400, '주문 상태를 확인해 주세요.')
+      const note = input?.note ?? ''
+      if (typeof note !== 'string' || note.length > 500) throw new OrderError(400, '메모는 500자까지 입력할 수 있습니다.')
+      const now = Date.now()
+      const revisionCount = status === 'revision_requested' && order.status !== 'revision_requested'
+        ? order.revision_count + 1 : order.revision_count
+      const filesPurgeAt = (status === 'completed' || status === 'cancelled') && !order.files_purge_at
+        ? now + fileRetentionMs : order.files_purge_at
+      updateStatus.run(status, revisionCount, filesPurgeAt, now, id)
+      insertEvent.run(id, 'status', JSON.stringify({ from: order.status, to: status, note: note.trim() }), now)
+      detail(res, id)
+    })
+  }
+
+  async function uploadGenerated(req, res, id) {
+    if (!sameSite(req)) throw new OrderError(403, '관리자 화면에서 올려 주세요.')
+    requireOrder(id)
+    const form = await formFrom(req, generatedVideoBytes + 1024 * 1024)
+    const role = String(form.get('role') || '')
+    const image = generatedImageRoles.includes(role)
+    const video = generatedVideoRoles.includes(role)
+    if (!image && !video) throw new OrderError(400, '올릴 파일의 종류를 확인해 주세요.')
+    const entry = form.get('file')
+    if (!entry || typeof entry === 'string' || !entry.size) throw new OrderError(400, '파일을 첨부해 주세요.')
+    const limit = video ? generatedVideoBytes : generatedImageBytes
+    if (entry.size > limit) throw new OrderError(413, '파일이 너무 큽니다.')
+    const bytes = Buffer.from(await entry.arrayBuffer())
+    const type = image ? imageKind(bytes) : isMp4(bytes) ? 'video/mp4' : ''
+    if (!type) throw new OrderError(400, image ? 'JPEG, PNG, WebP 이미지를 올려 주세요.' : 'MP4 영상을 올려 주세요.')
+    const now = Date.now()
+    const fileId = randomUUID()
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      db.prepare('DELETE FROM order_files WHERE order_id = ? AND role = ?').run(id, role)
+      insertFile.run(fileId, id, role, safeName(entry.name), type, bytes, 0, now)
+      insertEvent.run(id, 'file', role, now)
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+    detail(res, id)
+  }
+
+  function downloadFile(req, res, orderId, fileId) {
+    const info = fileInfo.get(fileId, orderId)
+    if (!info) return json(res, 404, { error: '파일을 찾을 수 없습니다.' })
+    const download = new URL(req.url, 'http://localhost').searchParams.has('download')
+    return sendRange(req, res, info.type, info.size, {
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Disposition': contentDisposition(info.name, download),
+    }, (start, end) => res.end(fileBytes.get(start + 1, end - start + 1, fileId).bytes))
+  }
+
+  async function downloadPhotos(res, id) {
+    requireOrder(id)
+    const snapshot = new DatabaseSync(databasePath, { readOnly: true })
+    try {
+      snapshot.exec('BEGIN')
+      const rows = snapshot.prepare(`SELECT role, name, type, length(contents) AS size, position FROM order_files
+        WHERE order_id = ? AND role IN ('groom-face', 'bride-face', 'gallery') ORDER BY role, position`).all(id)
+      if (!rows.length) return json(res, 404, { error: '고객이 올린 사진이 없거나 보관 기간이 지나 삭제되었습니다.' })
+      const read = snapshot.prepare(`SELECT substr(contents, ?, ?) AS bytes FROM order_files
+        WHERE order_id = ? AND role = ? AND position = ?`)
+      const used = new Map()
+      const files = rows.map(row => {
+        const extension = extensions.get(row.type) || 'bin'
+        const stem = row.role + '-' + String(row.position + 1).padStart(2, '0')
+        const count = used.get(stem) || 0
+        used.set(stem, count + 1)
+        const filename = 'photos/' + stem + (count ? '-' + count : '') + '.' + extension
+        return { name: filename, size: row.size, *chunks() {
+          for (let offset = 0; offset < row.size; offset += 1024 * 1024) {
+            yield read.get(offset + 1, Math.min(1024 * 1024, row.size - offset), id, row.role, row.position).bytes
+          }
+        } }
+      })
+      res.writeHead(200, {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': 'attachment; filename="movieday-order-photos.zip"',
+        'Cache-Control': 'no-store',
+      })
+      await pipeline(Readable.from(zipEntries(files)), res)
+    } finally {
+      snapshot.close()
+    }
+  }
+
+  function oneFile(orderId, role) {
+    return db.prepare(`SELECT id, name FROM order_files WHERE order_id = ? AND role = ? ORDER BY created_at DESC LIMIT 1`).get(orderId, role)
+  }
+
+  function copyFile(orderId, file, invitationId) {
+    if (!file) return null
+    const mediaId = randomUUID()
+    copyMedia.run(mediaId, invitationId, file.id)
+    return { id: mediaId, name: file.name }
+  }
+
+  function createDraft(req, res, id) {
+    if (!sameSite(req)) throw new OrderError(403, '관리자 화면에서 만들어 주세요.')
+    const order = requireOrder(id)
+    const makeNew = new URL(req.url, 'http://localhost').searchParams.get('new') === '1'
+    if (!makeNew && order.invitation_id && invitationRow.get(order.invitation_id)) {
+      return json(res, 200, { invitationId: order.invitation_id, existed: true })
+    }
+    const payload = JSON.parse(order.payload)
+    const invitationId = randomUUID()
+    const now = Date.now()
+    const gallery = db.prepare(`SELECT id, name FROM order_files WHERE order_id = ? AND role = 'gallery' ORDER BY position, created_at`).all(id)
+    const poster = oneFile(id, 'video-poster') || oneFile(id, 'mansion')
+    const draft = {
+      id: invitationId,
+      updatedAt: now,
+      groom: payload.groom,
+      bride: payload.bride,
+      date: payload.date,
+      time: payload.time,
+      venue: payload.venue,
+      hall: payload.hall,
+      address: payload.address,
+      greeting: payload.greeting,
+      subway: payload.subway,
+      bus: payload.bus,
+      parking: payload.parking,
+      meal: payload.meal,
+      accounts: payload.accounts,
+      profiles: payload.profiles,
+      photos: [],
+      photoPositions: [],
+    }
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      draft.photos = gallery.map(file => copyFile(id, file, invitationId))
+      draft.photoPositions = draft.photos.map(() => [50, 50])
+      draft.cover = copyFile(id, oneFile(id, 'main'), invitationId)
+      draft.ending = copyFile(id, oneFile(id, 'ending'), invitationId)
+      draft.mapPin = copyFile(id, oneFile(id, 'map-pin'), invitationId)
+      draft.groomPortrait = copyFile(id, oneFile(id, 'groom-portrait'), invitationId)
+      draft.bridePortrait = copyFile(id, oneFile(id, 'bride-portrait'), invitationId)
+      draft.video = copyFile(id, oneFile(id, 'invitation-video'), invitationId)
+      draft.videoPoster = copyFile(id, poster, invitationId)
+      draft.groomProfileVideo = copyFile(id, oneFile(id, 'groom-video'), invitationId)
+      draft.brideProfileVideo = copyFile(id, oneFile(id, 'bride-video'), invitationId)
+      draft.groomProfileImage = copyFile(id, oneFile(id, 'groom-card'), invitationId)
+      draft.brideProfileImage = copyFile(id, oneFile(id, 'bride-card'), invitationId)
+      for (const field of optionalText) if (draft[field] === undefined) draft[field] = ''
+      insertInvitation.run(invitationId, JSON.stringify(draft), now)
+      linkInvitation.run(invitationId, now, id)
+      insertEvent.run(id, 'draft', invitationId, now)
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+    json(res, 201, { invitationId, existed: false })
+  }
+
+  function originFor(req, path) {
+    const host = req.headers.host || 'localhost'
+    const protoHeader = req.headers['x-forwarded-proto']
+    const proto = typeof protoHeader === 'string' && protoHeader ? protoHeader.split(',')[0].trim() : 'http'
+    return invitationUrl(path, proto + '://' + host).href
+  }
+
+  function deliveryLinks(req, order) {
+    if (!deliverableStatuses.has(order.status)) {
+      throw new OrderError(409, '공개 승인 대기 또는 완료 상태에서만 고객에게 전달할 수 있습니다.')
+    }
+    if (!order.invitation_id) throw new OrderError(409, '먼저 청첩장 초안을 만들어 주세요.')
+    const row = invitationRow.get(order.invitation_id)
+    if (!row?.published) throw new OrderError(409, '청첩장을 공개한 뒤에 고객에게 보낼 수 있습니다.')
+    let key = accessKey.get(order.invitation_id)?.key
+    if (!key) {
+      addAccess.run(order.invitation_id, randomBytes(32).toString('hex'))
+      key = accessKey.get(order.invitation_id).key
+    }
+    const guestUrl = originFor(req, '/w/' + order.invitation_id)
+    const manageUrl = guestUrl + '#manage=' + key
+    return customerLetter({ groom: order.groom, bride: order.bride, guestUrl, manageUrl })
+  }
+
+  async function sendLink(req, res, id) {
+    if (!sameSite(req)) throw new OrderError(403, '관리자 화면에서 보내 주세요.')
+    const order = requireOrder(id)
+    const letter = { to: order.email, ...deliveryLinks(req, order) }
+    if (!mailSettings().configured) {
+      return json(res, 200, { sent: false, configured: false, ...letter })
+    }
+    try {
+      await sendMail(letter)
+    } catch (error) {
+      console.error('고객 메일을 보내지 못했습니다.', error instanceof Error ? error.message : '')
+      throw new OrderError(502, '메일을 보내지 못했습니다. 설정을 확인해 주세요.')
+    }
+    const now = Date.now()
+    markNotified.run(now, now, id)
+    insertEvent.run(id, 'mail', order.email, now)
+    json(res, 200, { sent: true, configured: true, customerNotifiedAt: now })
+  }
+
+  function markDelivered(req, res, id) {
+    if (!sameSite(req)) throw new OrderError(403, '관리자 화면에서 표시해 주세요.')
+    const order = requireOrder(id)
+    deliveryLinks(req, order)
+    const now = Date.now()
+    markNotified.run(now, now, id)
+    insertEvent.run(id, 'delivered', 'manual', now)
+    detail(res, id)
+  }
+
+  async function readJson(req) {
+    const body = await readBody(req, 8192)
+    return JSON.parse(body.toString('utf8') || '{}')
+  }
+
+  const orderPath = /^\/api\/admin\/orders\/([0-9a-f-]{36})$/
+  const filesPath = /^\/api\/admin\/orders\/([0-9a-f-]{36})\/files$/
+  const filePath = /^\/api\/admin\/orders\/([0-9a-f-]{36})\/files\/([0-9a-f-]{36})$/
+  const photosPath = /^\/api\/admin\/orders\/([0-9a-f-]{36})\/photos\.zip$/
+  const draftPath = /^\/api\/admin\/orders\/([0-9a-f-]{36})\/draft$/
+  const mailPath = /^\/api\/admin\/orders\/([0-9a-f-]{36})\/send-link$/
+  const deliveredPath = /^\/api\/admin\/orders\/([0-9a-f-]{36})\/mark-delivered$/
+
+  return async (req, res, path) => {
+    try {
+      if (path === '/api/order-info' && req.method === 'GET') {
+        await orderInfo(req, res)
+        return true
+      }
+      if (path === '/api/orders' && req.method === 'POST') {
+        await createOrder(req, res)
+        return true
+      }
+      if (path === '/api/admin/orders' && req.method === 'GET') {
+        list(req, res)
+        return true
+      }
+      const photos = photosPath.exec(path)
+      if (photos && req.method === 'GET') {
+        await downloadPhotos(res, photos[1])
+        return true
+      }
+      const files = filesPath.exec(path)
+      if (files && req.method === 'POST') {
+        await uploadGenerated(req, res, files[1])
+        return true
+      }
+      const file = filePath.exec(path)
+      if (file && req.method === 'GET') {
+        downloadFile(req, res, file[1], file[2])
+        return true
+      }
+      const order = orderPath.exec(path)
+      if (order && req.method === 'GET') {
+        detail(res, order[1])
+        return true
+      }
+      if (order && req.method === 'PUT') {
+        await setStatus(req, res, order[1])
+        return true
+      }
+      const draft = draftPath.exec(path)
+      if (draft && req.method === 'POST') {
+        createDraft(req, res, draft[1])
+        return true
+      }
+      const mail = mailPath.exec(path)
+      if (mail && req.method === 'POST') {
+        await sendLink(req, res, mail[1])
+        return true
+      }
+      const delivered = deliveredPath.exec(path)
+      if (delivered && req.method === 'POST') {
+        markDelivered(req, res, delivered[1])
+        return true
+      }
+      if (path === '/api/orders' || path === '/api/order-info' || path.startsWith('/api/admin/orders')) {
+        json(res, 405, { error: '지원하지 않는 요청입니다.' })
+        return true
+      }
+      return false
+    } catch (error) {
+      if (res.headersSent) {
+        res.destroy()
+        return true
+      }
+      if (error instanceof OrderError) {
+        json(res, error.status, { error: error.message, ...error.extra })
+        return true
+      }
+      if (error instanceof SyntaxError || error instanceof TypeError) {
+        json(res, 400, { error: '입력 내용을 확인해 주세요.' })
+        return true
+      }
+      console.error(error)
+      json(res, 500, { error: '요청을 처리하지 못했습니다.' })
+      return true
+    }
+  }
+}

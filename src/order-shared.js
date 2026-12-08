@@ -1,0 +1,160 @@
+export const consentVersion = '2026-12-08.draft-1'
+
+export const defaultGreeting = [
+  '서로의 가장 다정한 사람이 되어',
+  '앞으로의 모든 계절을 함께하려 합니다.',
+  '저희가 새로운 첫걸음을 내딛는 날,',
+  '귀한 걸음으로 함께해 주시면 감사하겠습니다.',
+].join('\n')
+
+export const orderStatuses = [
+  { id: 'awaiting_payment', label: '입금대기' },
+  { id: 'payment_confirmed', label: '입금확인' },
+  { id: 'image_review', label: '이미지검수대기' },
+  { id: 'revision_requested', label: '수정요청' },
+  { id: 'video_production', label: '영상제작중' },
+  { id: 'publish_review', label: '공개승인대기' },
+  { id: 'completed', label: '완료' },
+  { id: 'cancelled', label: '취소' },
+]
+
+export const deliverableStatuses = new Set(['publish_review', 'completed'])
+
+export function statusLabel(id) {
+  return orderStatuses.find(status => status.id === id)?.label || id
+}
+
+export const textLimits = {
+  date: 10, time: 5, venue: 100, hall: 100, address: 200, greeting: 1000,
+  subway: 300, bus: 300, parking: 500, meal: 500,
+  email: 120, phone: 30,
+}
+
+export const optionalText = ['hall', 'greeting', 'subway', 'bus', 'parking', 'meal']
+
+export const profileLimits = { name: 10, job: 15, hobby: 12, hobbies: 3, trait: 40, traits: 3 }
+
+export function emptyProfileForm() {
+  return { name: '', job: '', hobbies: ['', '', ''], traits: '' }
+}
+
+export function profileFormFromStored(profile) {
+  const hobbies = Array.isArray(profile?.hobbies) ? profile.hobbies.map(item => String(item)) : []
+  while (hobbies.length < profileLimits.hobbies) hobbies.push('')
+  return {
+    name: profile?.name || '',
+    job: profile?.job || '',
+    hobbies: hobbies.slice(0, profileLimits.hobbies),
+    traits: Array.isArray(profile?.traits) ? profile.traits.join('\n') : '',
+  }
+}
+
+export function traitSentences(value) {
+  const pieces = Array.isArray(value) ? value : String(value || '').split(/\n+/)
+  const sentences = []
+  for (const piece of pieces) {
+    const line = String(piece || '').trim()
+    if (!line) continue
+    const parts = Array.isArray(value) ? [line] : line.split(/(?<=[.!?。…])\s*/)
+    for (const part of parts) {
+      const sentence = part.trim()
+      if (/[0-9A-Za-z가-힣]/.test(sentence)) sentences.push(sentence)
+    }
+  }
+  return sentences
+}
+
+export function compileProfile(input, { required = false, who = '' } = {}) {
+  const label = who ? who + ' ' : ''
+  const name = typeof input?.name === 'string' ? input.name.trim() : ''
+  const job = typeof input?.job === 'string' ? input.job.trim() : ''
+  if (!Array.isArray(input?.hobbies) && input?.hobbies !== undefined) {
+    throw new Error(label + '취미 형식을 확인해 주세요.')
+  }
+  const hobbySource = Array.isArray(input?.hobbies) ? input.hobbies : []
+  if (hobbySource.length > profileLimits.hobbies) {
+    throw new Error(label + '취미는 ' + profileLimits.hobbies + '개까지 입력할 수 있어요.')
+  }
+  const hobbies = []
+  for (const item of hobbySource) {
+    if (typeof item !== 'string') throw new Error(label + '취미 형식을 확인해 주세요.')
+    const hobby = item.trim()
+    if (!hobby) continue
+    if (hobby.length > profileLimits.hobby) {
+      throw new Error(label + '취미는 하나씩 ' + profileLimits.hobby + '자까지 입력할 수 있어요.')
+    }
+    hobbies.push(hobby)
+  }
+  const traits = traitSentences(input?.traits)
+  const empty = !name && !job && !hobbies.length && !traits.length
+  if (!required && empty) return { name: '', job: '', hobbies: [], traits: [] }
+  if (!name) throw new Error(label + '이름을 입력해 주세요.')
+  if (name.length > profileLimits.name) throw new Error(label + '이름은 ' + profileLimits.name + '자까지 입력할 수 있어요.')
+  if (!job) throw new Error(label + '직업을 입력해 주세요.')
+  if (job.length > profileLimits.job) throw new Error(label + '직업은 ' + profileLimits.job + '자까지 입력할 수 있어요.')
+  if (!hobbies.length) throw new Error(label + '취미를 1개 이상 입력해 주세요.')
+  if (traits.length < 1 || traits.length > profileLimits.traits || traits.some(sentence => sentence.length > profileLimits.trait)) {
+    throw new Error(label + '성격·특징은 최대 ' + profileLimits.traits + '문장, 한 문장에 ' + profileLimits.trait + '자까지 입력해 주세요.')
+  }
+  return { name, job, hobbies, traits }
+}
+
+export const facePhotoLimit = 4
+export const galleryPhotoLimit = 20
+export const customerImageBytes = 8 * 1024 * 1024
+export const orderBodyBytes = 48 * 1024 * 1024
+export const generatedImageBytes = 12 * 1024 * 1024
+export const generatedVideoBytes = 80 * 1024 * 1024
+export const fileRetentionDays = 30
+export const pageRetentionMonths = 6
+export const freeRevisions = 1
+export const fileRetentionMs = fileRetentionDays * 24 * 60 * 60 * 1000
+
+export const customerRoles = ['groom-face', 'bride-face', 'gallery']
+
+export const generatedImageRoles = [
+  'main', 'mansion', 'groom-card', 'bride-card', 'ending', 'map-pin',
+  'groom-portrait', 'bride-portrait', 'video-poster',
+]
+
+export const generatedVideoRoles = ['groom-video', 'bride-video', 'invitation-video']
+
+export const roleLabels = {
+  'groom-face': '신랑 얼굴 사진',
+  'bride-face': '신부 얼굴 사진',
+  gallery: '갤러리 사진',
+  main: '메인 이미지',
+  mansion: '저택 이미지',
+  'groom-card': '신랑 프로필 카드',
+  'bride-card': '신부 프로필 카드',
+  ending: '엔딩 컷',
+  'map-pin': '지도 핀',
+  'groom-portrait': '신랑 원형 초상',
+  'bride-portrait': '신부 원형 초상',
+  'video-poster': '영상 썸네일',
+  'groom-video': '신랑 소개 영상',
+  'bride-video': '신부 소개 영상',
+  'invitation-video': '초대 영상',
+}
+
+export function seoulDate(now = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(now)
+}
+
+export function seoulMidnight(now = new Date()) {
+  const [year, month, day] = seoulDate(now).split('-').map(Number)
+  return Date.UTC(year, month - 1, day) - 9 * 60 * 60 * 1000
+}
+
+export function addMonths(date, months) {
+  const [year, month, day] = date.split('-').map(Number)
+  const shifted = new Date(Date.UTC(year, month - 1 + months, day))
+  const pad = value => String(value).padStart(2, '0')
+  return shifted.getUTCFullYear() + '-' + pad(shifted.getUTCMonth() + 1) + '-' + pad(shifted.getUTCDate())
+}
+
+export function formatKrw(amount) {
+  return new Intl.NumberFormat('ko-KR').format(amount) + '원'
+}

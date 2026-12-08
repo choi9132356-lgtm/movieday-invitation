@@ -53,3 +53,55 @@ pnpm preview
 - 고객별 청첩장은 초안에 신랑·신부 본인과 양가 아버님 계좌를 각각 입력할 수 있습니다. 계좌번호가 비어 있는 항목은 숨겨집니다. 기존 공개 청첩장에 적용하려면 **공개 내용 업데이트**를 누릅니다.
 - 하객은 기본 주소와 고객별 공개 주소에서 축하 메시지를 남길 수 있습니다. 고객별 청첩장의 관리자 화면에서 **하객에게 보낼 링크**와 **신랑·신부용 댓글 관리 링크**를 각각 복사할 수 있습니다. 관리 링크를 가진 사람은 해당 청첩장의 댓글을 삭제할 수 있습니다.
 - 계좌 설정, 축하 메시지, 관리 링크는 기존 SQLite 볼륨에 저장됩니다. 청첩장마다 메시지와 삭제 권한을 구분합니다.
+
+## 청첩장 신청
+
+고객은 `/order`에서 신청합니다. 신랑·신부 이름, 직업, 취미(1~3개), 성격·특징(최대 3문장)은 프로필 카드에 쓰이므로 필수이고, 카드에 들어가도록 길이가 제한됩니다. 얼굴 사진은 각각 1장 이상, 갤러리는 선택(최대 20장)입니다. 신청 후 주문번호와 입금 안내가 나오며, 제작은 관리자가 입금을 확인한 뒤에 시작합니다.
+
+관리자는 `/admin/orders`에서 주문, 사진, 카드 문구를 보고 상태를 바꿉니다. **이 주문으로 초안 만들기**가 같은 내용으로 청첩장 초안을 만듭니다. 얼굴 사진은 초안에 복사되지 않습니다. 고객 메일은 자동으로 나가지 않습니다. 메일 서버가 없으면 **보낼 내용 준비**만 되고, 설정되어 있어도 버튼을 눌렀을 때만 발송됩니다.
+
+상태 흐름: 입금대기 → 입금확인 → 이미지검수대기 → 수정요청 → 영상제작중 → 공개승인대기 → 완료. 취소도 있습니다. 메인 이미지 무료 수정은 1회이며, 수정요청으로 바꿀 때마다 횟수가 올라갑니다.
+
+봇은 관리자 Basic 인증으로 다음을 호출합니다.
+
+- `GET /api/admin/orders?status=image_review` 주문 목록. 각 주문에 `profiles.groom` / `profiles.bride` (`name`, `job`, `hobbies`, `traits`)가 있습니다.
+- `GET /api/admin/orders/<id>/files/<fileId>` 사진·생성 파일
+- `GET /api/admin/orders/<id>/photos.zip` 고객 사진
+- `POST /api/admin/orders/<id>/files` 필드 `role`, `file`. role은 `main`, `mansion`, `groom-card`, `bride-card`, `ending`, `map-pin`, `groom-portrait`, `bride-portrait`, `video-poster`, `groom-video`, `bride-video`, `invitation-video`
+- `PUT /api/admin/orders/<id>` JSON `{ "status": "image_review" }`
+- `POST /api/admin/orders/<id>/draft` 청첩장 초안 생성
+
+엔딩 컷, 지도 핀, 신랑·신부 원형 초상은 청첩장마다 올릴 수 있고, 없으면 기존 샘플 이미지를 씁니다. 신랑·신부 소개 영상은 각각 비워 둘 수 있습니다.
+
+고객 사진과 생성 파일은 완료 또는 취소 후 30일이 지나면 지우고, 완료된 주문의 청첩장 페이지는 예식일로부터 6개월이 지난 다음 날 정리합니다. 주문과 무관한 기존 청첩장은 이 정리에 포함되지 않습니다.
+
+약관·개인정보·환불 문구는 `/terms`, `/privacy`, `/refund`에 있으며 검토용 초안입니다.
+
+### Railway에 넣을 변수
+
+비밀번호와 계좌는 저장소에 넣지 않습니다. 계좌를 비우면 주문은 받지만 고객 화면에는 계좌 대신 안내 대기 문구가 나갑니다.
+
+- `ORDER_BANK_NAME` 은행 이름
+- `ORDER_ACCOUNT_NUMBER` 계좌번호
+- `ORDER_ACCOUNT_HOLDER` 예금주
+- `ORDER_PRICE_KRW` 제작비. 없으면 10000
+- `ORDER_DAILY_CAP` 하루 접수 상한(한국 시간). 없으면 20. 0이면 신청을 받지 않습니다.
+- `ORDER_RATE_PER_HOUR` 같은 주소에서 한 시간에 접수할 수 있는 주문 수. 없으면 5
+- `ORDER_ATTEMPT_PER_HOUR` 잘못된 신청 포함 시도 상한. 없으면 30
+- `ORDER_WEBHOOK_URL` 새 주문 알림 주소. 선택
+- `ORDER_WEBHOOK_SECRET` 알림 본문 HMAC 비밀키. 주소가 있으면 필요합니다. 서명은 `X-Movieday-Signature: sha256=...`
+- `ORDER_SMTP_HOST`, `ORDER_SMTP_PORT`, `ORDER_SMTP_USER`, `ORDER_SMTP_PASS`, `ORDER_MAIL_FROM` 고객 메일. 전부 없어도 됩니다. `ORDER_SMTP_SECURE=1`이면 465 포트 TLS
+
+### 로컬에서 주문 확인
+
+```sh
+pnpm install --frozen-lockfile
+ADMIN_PASSWORD=local-dev \
+ORDER_BANK_NAME=테스트은행 \
+ORDER_ACCOUNT_NUMBER=000-0000-0000 \
+ORDER_ACCOUNT_HOLDER=무비데이 \
+ORDER_PRICE_KRW=10000 \
+pnpm dev
+```
+
+브라우저에서 `/order`로 신청한 뒤 `/admin/orders`에서 사용자 `admin`, 비밀번호 `local-dev`로 확인합니다. `pnpm test`는 신청, 관리자 조회, 초안 생성을 자동으로 확인합니다.

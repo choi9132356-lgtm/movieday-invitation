@@ -5,6 +5,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { bytesPerMiB, uploadLimitMiB } from '../src/upload-limit.js'
 import { guestbookRoutes, validatedAccounts } from './guestbook.js'
 import { downloadKeepsake } from './keepsake.js'
+import { orderRoutes } from './orders.js'
+import { compileProfile } from '../src/order-shared.js'
 
 const idPattern = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
 const draftPath = new RegExp(`^/api/admin/drafts/(${idPattern})$`)
@@ -43,6 +45,7 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
   const secret = password && hash(`admin:${password}`)
   const record = db.prepare('SELECT draft, published FROM invitations WHERE id = ?')
   const guestbook = guestbookRoutes(db, record, idPattern, json)
+  const orders = orderRoutes({ db, json, sameSite, databasePath, sendRange })
   const list = db.prepare('SELECT draft, published IS NOT NULL AS published FROM invitations ORDER BY updated DESC')
   const upsert = db.prepare(`INSERT INTO invitations VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE
     SET draft = excluded.draft, published = excluded.published, updated = excluded.updated`)
@@ -159,14 +162,56 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
       if (!(error instanceof TypeError || error instanceof SyntaxError)) throw error
       return json(res, 400, { error: '초대 영상을 저장할 수 없습니다. 비어 있지 않은 MP4 파일을 다시 첨부해 주세요.' })
     }
+    const previousDraft = JSON.parse(record.get(id)?.draft ?? 'null')
     const videoPoster = form.get('videoPoster')
     try {
       // Older editors do not send a poster field. Preserve the saved one unless explicitly removed.
       draft.videoPoster = videoPoster ? await readMedia(videoPoster, 'image')
-        : form.has('videoPoster') ? null : JSON.parse(record.get(id)?.draft ?? 'null')?.videoPoster ?? null
+        : form.has('videoPoster') ? null : previousDraft?.videoPoster ?? null
     } catch (error) {
       if (!(error instanceof TypeError || error instanceof SyntaxError)) throw error
       return json(res, 400, { error: '영상 썸네일을 저장할 수 없습니다. JPEG, PNG, WebP, GIF 또는 AVIF 파일을 다시 첨부해 주세요.' })
+    }
+    if (input.profiles === undefined) {
+      draft.profiles = previousDraft?.profiles ?? null
+    } else {
+      try {
+        draft.profiles = {
+          groom: compileProfile(input.profiles?.groom, { required: false, who: '신랑' }),
+          bride: compileProfile(input.profiles?.bride, { required: false, who: '신부' }),
+        }
+      } catch (error) {
+        return json(res, 400, { error: error instanceof Error ? error.message : '프로필 카드 문구를 확인해 주세요.' })
+      }
+    }
+    async function assignMedia(field, category) {
+      if (!form.has(field)) {
+        draft[field] = previousDraft?.[field] ?? null
+        return
+      }
+      const entry = form.get(field)
+      if (typeof entry === 'string') {
+        if (!entry) {
+          draft[field] = null
+          return
+        }
+        const parsed = JSON.parse(entry)
+        if (!owned.get(parsed.id, id, category + '/%') || typeof parsed.name !== 'string' || parsed.name.length > 255) {
+          throw new TypeError()
+        }
+        draft[field] = { id: parsed.id, name: parsed.name }
+        return
+      }
+      draft[field] = await readMedia(entry, category)
+    }
+    try {
+      for (const field of ['cover', 'ending', 'mapPin', 'groomPortrait', 'bridePortrait', 'groomProfileImage', 'brideProfileImage']) {
+        await assignMedia(field, 'image')
+      }
+      for (const field of ['groomProfileVideo', 'brideProfileVideo']) await assignMedia(field, 'video')
+    } catch (error) {
+      if (!(error instanceof TypeError || error instanceof SyntaxError)) throw error
+      return json(res, 400, { error: '추가 이미지 또는 소개 영상을 저장할 수 없습니다. 형식과 용량을 확인해 주세요.' })
     }
     const serialized = JSON.stringify(draft)
     const published = publish ? serialized : record.get(id)?.published ?? null
@@ -190,7 +235,7 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
 
   return async (req, res, next) => {
     const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname)
-    const admin = /^\/admin\/?$/.test(path) || path.startsWith('/api/admin/')
+    const admin = /^\/admin(?:\/orders)?\/?$/.test(path) || path.startsWith('/api/admin/')
     if (admin && !secret) {
       if (path.startsWith('/api/admin/')) return json(res, 503, { error: '관리자 비밀번호 설정이 필요합니다.' })
       return next()
@@ -203,6 +248,7 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
       }
       res.setHeader('Cache-Control', 'no-store')
     }
+    if (await orders(req, res, path)) return
     if (req.method === 'GET' && path === '/api/admin/drafts') {
       return json(res, 200, list.all().map(row => ({ ...JSON.parse(row.draft), published: Boolean(row.published) })))
     }
@@ -247,7 +293,10 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
 }
 
 function mediaIds(data) {
-  return data ? [...data.photos.map(photo => photo.id), data.video?.id, data.videoPoster?.id].filter(Boolean) : []
+  if (!data) return []
+  const extra = ['video', 'videoPoster', 'cover', 'ending', 'mapPin', 'groomPortrait', 'bridePortrait',
+    'groomProfileVideo', 'brideProfileVideo', 'groomProfileImage', 'brideProfileImage']
+  return [...data.photos.map(photo => photo.id), ...extra.map(field => data[field]?.id)].filter(Boolean)
 }
 
 export function sendRange(req, res, type, size, headers, send) {

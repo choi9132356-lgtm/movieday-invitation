@@ -1,0 +1,422 @@
+import assert from 'node:assert/strict'
+import { createServer as createNetServer } from 'node:net'
+import { createServer } from 'node:http'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import test from 'node:test'
+import { compileProfile, consentVersion, profileLimits } from '../src/order-shared.js'
+import { invitationRoutes } from './invitations.js'
+import { resetOrderLimits, signOrderWebhook } from './orders.js'
+
+const jpeg = Buffer.from(
+  '/9j/4AAQSkZJRgABAQAAAQABAAD/2wCEAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAA//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AfwD/2Q==',
+  'base64',
+)
+const mp4 = Buffer.alloc(16)
+mp4.writeUInt32BE(16, 0)
+mp4.write('ftyp', 4, 'ascii')
+
+function profile(name, extra = {}) {
+  return {
+    name,
+    job: '디자이너',
+    hobbies: ['등산', '영화'],
+    traits: '조용하지만 웃음이 많아요.\n약속을 잘 지켜요.',
+    ...extra,
+  }
+}
+
+function orderDetails(extra = {}) {
+  return {
+    profiles: { groom: profile('김민준'), bride: profile('이서연') },
+    date: '2027-05-22',
+    time: '14:00',
+    venue: '메이 가든',
+    hall: '2층',
+    address: '서울특별시 중구 세종대로 110',
+    email: 'Guest@Example.com',
+    phone: '010-1234-5678',
+    greeting: '',
+    subway: '시청역', bus: '', parking: '', meal: '',
+    accounts: { groom: { bank: '테스트은행', holder: '김민준', number: '000-0000-0001' } },
+    consents: { terms: true, privacy: true, refund: true, version: consentVersion },
+    ...extra,
+  }
+}
+
+function orderForm(extra) {
+  const form = new FormData()
+  form.set('details', JSON.stringify(orderDetails(extra)))
+  form.append('groomFaces', new File([jpeg], 'groom.jpg', { type: 'image/jpeg' }))
+  form.append('brideFaces', new File([jpeg], 'bride.jpg', { type: 'image/jpeg' }))
+  form.append('gallery', new File([jpeg], 'hall.jpg', { type: 'image/jpeg' }))
+  return form
+}
+
+async function listen(t, env = {}) {
+  resetOrderLimits()
+  const previous = new Map()
+  const values = {
+    ORDER_BANK_NAME: '테스트은행',
+    ORDER_ACCOUNT_NUMBER: '000-0000-0000',
+    ORDER_ACCOUNT_HOLDER: '무비데이',
+    ORDER_PRICE_KRW: '10000',
+    ORDER_DAILY_CAP: '20',
+    ORDER_RATE_PER_HOUR: '10',
+    ORDER_ATTEMPT_PER_HOUR: '40',
+    ...env,
+  }
+  for (const [key, value] of Object.entries(values)) {
+    previous.set(key, process.env[key])
+    if (value === undefined) delete process.env[key]
+    else process.env[key] = value
+  }
+  const directory = await mkdtemp(join(tmpdir(), 'movieday-order-'))
+  const route = invitationRoutes({ directory, password: 'test-pass' })
+  const server = createServer((req, res) => {
+    route(req, res, () => {
+      res.writeHead(404)
+      res.end()
+    }).catch(error => {
+      console.error(error)
+      if (!res.headersSent) {
+        res.writeHead(500)
+        res.end()
+      }
+    })
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(async () => {
+    server.close()
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+    await rm(directory, { recursive: true, force: true })
+  })
+  return {
+    directory,
+    base: 'http://127.0.0.1:' + server.address().port,
+    auth: { authorization: 'Basic ' + Buffer.from('admin:test-pass').toString('base64') },
+  }
+}
+
+test('profile card text is stored as structured fields with card limits', () => {
+  const card = compileProfile(profile('김민준'), { required: true, who: '신랑' })
+  assert.deepEqual(card.hobbies, ['등산', '영화'])
+  assert.deepEqual(card.traits, ['조용하지만 웃음이 많아요.', '약속을 잘 지켜요.'])
+  const split = compileProfile({ ...profile('김민준'), traits: '하나예요. 둘이에요. 셋이에요.' }, { required: true })
+  assert.equal(split.traits.length, 3)
+  assert.equal(compileProfile({ name: '가'.repeat(profileLimits.name), job: '직업', hobbies: ['취미'], traits: '가'.repeat(profileLimits.trait) }, { required: true }).name.length, 10)
+  assert.throws(() => compileProfile(profile('가'.repeat(11)), { required: true, who: '신부' }), /신부 이름/)
+  assert.throws(() => compileProfile(profile('김민준', { job: '가'.repeat(16) }), { required: true }), /직업/)
+  assert.throws(() => compileProfile(profile('김민준', { hobbies: ['가'.repeat(13)] }), { required: true }), /취미/)
+  assert.throws(() => compileProfile(profile('김민준', { hobbies: ['하나', '둘', '셋', '넷'] }), { required: true }), /취미/)
+  assert.throws(() => compileProfile(profile('김민준', { hobbies: [] }), { required: true }), /취미/)
+  assert.throws(() => compileProfile(profile('김민준', { traits: '가'.repeat(41) }), { required: true }), /성격/)
+  assert.throws(() => compileProfile(profile('김민준', { traits: '하나.\n둘.\n셋.\n넷.' }), { required: true }), /성격/)
+  assert.deepEqual(compileProfile({ name: '', job: '', hobbies: ['', '', ''], traits: '' }, { required: false }), {
+    name: '', job: '', hobbies: [], traits: [],
+  })
+})
+
+test('an order can be placed, reviewed, and turned into a draft invitation', async t => {
+  const hooks = []
+  const hook = createServer(async (req, res) => {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    hooks.push({ signature: req.headers['x-movieday-signature'], body: Buffer.concat(chunks).toString('utf8') })
+    res.writeHead(204)
+    res.end()
+  })
+  await new Promise(resolve => hook.listen(0, '127.0.0.1', resolve))
+  t.after(() => hook.close())
+  const { base, auth } = await listen(t, {
+    ORDER_WEBHOOK_URL: 'http://127.0.0.1:' + hook.address().port + '/hook',
+    ORDER_WEBHOOK_SECRET: 'test-secret',
+  })
+
+  const missingConsent = await fetch(base + '/api/orders', {
+    method: 'POST',
+    body: orderForm({ consents: { terms: true, privacy: false, refund: true, version: consentVersion } }),
+  })
+  assert.equal(missingConsent.status, 400)
+
+  const missingFace = new FormData()
+  missingFace.set('details', JSON.stringify(orderDetails()))
+  missingFace.append('groomFaces', new File([jpeg], 'groom.jpg', { type: 'image/jpeg' }))
+  const noBride = await fetch(base + '/api/orders', { method: 'POST', body: missingFace })
+  assert.equal(noBride.status, 400)
+
+  const notImage = new FormData()
+  notImage.set('details', JSON.stringify(orderDetails()))
+  notImage.append('groomFaces', new File(['hello'], 'notes.txt', { type: 'text/plain' }))
+  notImage.append('brideFaces', new File([jpeg], 'bride.jpg', { type: 'image/jpeg' }))
+  assert.equal((await fetch(base + '/api/orders', { method: 'POST', body: notImage })).status, 400)
+
+  const crossSite = await fetch(base + '/api/orders', {
+    method: 'POST',
+    headers: { origin: 'https://evil.example' },
+    body: orderForm(),
+  })
+  assert.equal(crossSite.status, 403)
+
+  const created = await fetch(base + '/api/orders', { method: 'POST', body: orderForm() })
+  const receipt = await created.json()
+  assert.equal(created.status, 201)
+  assert.match(receipt.number, /^MD\d{6}-[A-Z2-9]{4}$/)
+  assert.equal(receipt.amount, 10000)
+  assert.equal(receipt.bank.name, '테스트은행')
+  assert.equal(receipt.bank.account, '000-0000-0000')
+  assert.equal(receipt.bank.holder, '무비데이')
+  assert.equal(receipt.memo, receipt.number)
+  assert.equal(receipt.greetingIsDefault, true)
+  assert.equal((await fetch(base + '/api/admin/orders')).status, 401)
+
+  await new Promise(resolve => setTimeout(resolve, 200))
+  assert.equal(hooks.length, 1)
+  assert.equal(hooks[0].signature, signOrderWebhook(hooks[0].body, 'test-secret'))
+  const hookBody = JSON.parse(hooks[0].body)
+  assert.equal(hookBody.event, 'order.created')
+  assert.deepEqual(hookBody.profiles.groom.hobbies, ['등산', '영화'])
+
+  const listed = await fetch(base + '/api/admin/orders?status=awaiting_payment', { headers: auth })
+  const queue = await listed.json()
+  const order = queue.orders.find(item => item.number === receipt.number)
+  assert.ok(order)
+  assert.equal(order.email, 'guest@example.com')
+  assert.equal(order.profiles.bride.job, '디자이너')
+  assert.deepEqual(order.profiles.bride.traits, ['조용하지만 웃음이 많아요.', '약속을 잘 지켜요.'])
+  assert.equal(order.payload.accounts.groom.number, '000-0000-0001')
+  const face = order.files.find(file => file.role === 'groom-face')
+  const gallery = order.files.find(file => file.role === 'gallery')
+  const downloaded = await fetch(base + '/api/admin/orders/' + order.id + '/files/' + face.id, { headers: auth })
+  assert.equal(Buffer.from(await downloaded.arrayBuffer()).subarray(0, 3).toString('hex'), 'ffd8ff')
+  const zip = await fetch(base + '/api/admin/orders/' + order.id + '/photos.zip', { headers: auth })
+  assert.equal(zip.headers.get('content-type'), 'application/zip')
+  assert.equal(Buffer.from(await zip.arrayBuffer()).subarray(0, 2).toString(), 'PK')
+
+  const upload = new FormData()
+  upload.set('role', 'main')
+  upload.set('file', new File([jpeg], 'main.jpg', { type: 'image/jpeg' }))
+  const uploaded = await fetch(base + '/api/admin/orders/' + order.id + '/files', { method: 'POST', headers: auth, body: upload })
+  assert.equal(uploaded.status, 200)
+  const video = new FormData()
+  video.set('role', 'invitation-video')
+  video.set('file', new File([mp4], 'invite.mp4', { type: 'video/mp4' }))
+  assert.equal((await fetch(base + '/api/admin/orders/' + order.id + '/files', { method: 'POST', headers: auth, body: video })).status, 200)
+  const portrait = new FormData()
+  portrait.set('role', 'groom-portrait')
+  portrait.set('file', new File([jpeg], 'portrait.jpg', { type: 'image/jpeg' }))
+  assert.equal((await fetch(base + '/api/admin/orders/' + order.id + '/files', { method: 'POST', headers: auth, body: portrait })).status, 200)
+
+  const reviewed = await fetch(base + '/api/admin/orders/' + order.id, {
+    method: 'PUT',
+    headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ status: 'revision_requested', note: '메인 이미지 수정' }),
+  })
+  const reviewBody = await reviewed.json()
+  assert.equal(reviewBody.revisionCount, 1)
+  assert.equal(reviewBody.freeRevisionsLeft, 0)
+
+  const drafted = await fetch(base + '/api/admin/orders/' + order.id + '/draft', { method: 'POST', headers: auth })
+  const draftResult = await drafted.json()
+  assert.equal(drafted.status, 201)
+  assert.equal(draftResult.existed, false)
+  const again = await fetch(base + '/api/admin/orders/' + order.id + '/draft', { method: 'POST', headers: auth })
+  assert.equal((await again.json()).invitationId, draftResult.invitationId)
+
+  const drafts = await (await fetch(base + '/api/admin/drafts', { headers: auth })).json()
+  const draft = drafts.find(item => item.id === draftResult.invitationId)
+  assert.equal(draft.groom, '김민준')
+  assert.equal(draft.bride, '이서연')
+  assert.equal(draft.photos.length, 1)
+  assert.equal(draft.photos[0].name, 'hall.jpg')
+  assert.ok(draft.cover?.id)
+  assert.notEqual(draft.cover.id, draft.photos[0].id)
+  assert.ok(draft.groomPortrait?.id)
+  assert.ok(draft.video?.id)
+  assert.deepEqual(draft.profiles.groom.hobbies, ['등산', '영화'])
+  assert.equal(draft.email, undefined)
+  assert.equal((await fetch(base + '/api/media/' + face.id)).status, 404)
+  assert.equal((await fetch(base + '/api/media/' + gallery.id)).status, 404)
+
+  const publish = new FormData()
+  const details = { ...draft }
+  delete details.published
+  const mediaKeys = ['photos', 'video', 'videoPoster', 'cover', 'ending', 'mapPin', 'groomPortrait', 'bridePortrait',
+    'groomProfileVideo', 'brideProfileVideo', 'groomProfileImage', 'brideProfileImage']
+  for (const key of mediaKeys) delete details[key]
+  publish.set('details', JSON.stringify(details))
+  publish.set('publish', 'true')
+  for (const photo of draft.photos) publish.append('photos', JSON.stringify(photo))
+  for (const key of mediaKeys.slice(1)) publish.set(key, draft[key] ? JSON.stringify(draft[key]) : '')
+  const published = await fetch(base + '/api/admin/drafts/' + draft.id, { method: 'PUT', headers: auth, body: publish })
+  assert.equal(published.status, 200, JSON.stringify(await published.clone().json()))
+  const guest = await (await fetch(base + '/api/invitations/' + draft.id)).json()
+  assert.equal(guest.groom, '김민준')
+  assert.equal(guest.email, undefined)
+  assert.equal(guest.profiles.bride.name, '이서연')
+  assert.equal((await fetch(base + '/api/media/' + draft.photos[0].id)).status, 200)
+
+  const earlyMail = await fetch(base + '/api/admin/orders/' + order.id + '/send-link', { method: 'POST', headers: auth })
+  assert.equal(earlyMail.status, 409)
+  await fetch(base + '/api/admin/orders/' + order.id, {
+    method: 'PUT', headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ status: 'publish_review' }),
+  })
+  const letter = await (await fetch(base + '/api/admin/orders/' + order.id + '/send-link', { method: 'POST', headers: auth })).json()
+  assert.equal(letter.sent, false)
+  assert.equal(letter.configured, false)
+  assert.match(letter.text, new RegExp('/w/' + draft.id))
+  assert.match(letter.text, /manage=/)
+})
+
+test('hourly and daily order caps are enforced', async t => {
+  const { base } = await listen(t, { ORDER_RATE_PER_HOUR: '1', ORDER_DAILY_CAP: '5' })
+  assert.equal((await fetch(base + '/api/orders', { method: 'POST', body: orderForm() })).status, 201)
+  const limited = await (await fetch(base + '/api/orders', { method: 'POST', body: orderForm() })).json()
+  assert.equal(limited.reason, 'rate')
+})
+
+test('daily cap uses the Seoul day', async t => {
+  const { base } = await listen(t, { ORDER_DAILY_CAP: '1', ORDER_RATE_PER_HOUR: '10' })
+  assert.equal((await fetch(base + '/api/orders', { method: 'POST', body: orderForm() })).status, 201)
+  const closed = await (await fetch(base + '/api/orders', { method: 'POST', body: orderForm({ email: 'other@example.com' }) })).json()
+  assert.equal(closed.reason, 'daily')
+})
+
+test('completed orders drop customer files after 30 days and the page after 6 months', async t => {
+  const { base, auth, directory } = await listen(t)
+  const created = await (await fetch(base + '/api/orders', {
+    method: 'POST',
+    body: orderForm({ date: '2020-01-15' }),
+  })).json()
+  const order = (await (await fetch(base + '/api/admin/orders', { headers: auth })).json()).orders.find(item => item.number === created.number)
+  const drafted = await (await fetch(base + '/api/admin/orders/' + order.id + '/draft', { method: 'POST', headers: auth })).json()
+  await fetch(base + '/api/admin/orders/' + order.id, {
+    method: 'PUT', headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ status: 'completed' }),
+  })
+  const db = new DatabaseSync(join(directory, 'invitations.sqlite'))
+  db.prepare('UPDATE orders SET files_purge_at = ? WHERE id = ?').run(Date.now() - 1000, order.id)
+  db.close()
+  resetOrderLimits()
+  const after = await (await fetch(base + '/api/admin/orders/' + order.id, { headers: auth })).json()
+  assert.ok(after.filesPurgedAt)
+  assert.equal(after.files.length, 0)
+  assert.ok(after.pagePurgedAt)
+  const drafts = await (await fetch(base + '/api/admin/drafts', { headers: auth })).json()
+  assert.equal(drafts.some(item => item.id === drafted.invitationId), false)
+})
+
+test('an existing invitation can still be saved and can replace the shared sample images', async t => {
+  const { base, auth } = await listen(t)
+  const id = crypto.randomUUID()
+  async function save(extra = {}, publish = false) {
+    const form = new FormData()
+    form.set('details', JSON.stringify({
+      groom: '기존신랑', bride: '기존신부', date: '2027-06-01', time: '13:30',
+      venue: '기존홀', hall: '', address: '서울시 종로구 1', greeting: '안녕하세요',
+      subway: '', bus: '', parking: '', meal: '', accounts: {}, ...extra.details,
+    }))
+    form.set('publish', String(publish))
+    for (const photo of extra.photos || []) form.append('photos', photo)
+    for (const [key, value] of Object.entries(extra.media || {})) form.set(key, value)
+    const response = await fetch(base + '/api/admin/drafts/' + id, { method: 'PUT', headers: auth, body: form })
+    assert.equal(response.status, 200, JSON.stringify(await response.clone().json()))
+    return response.json()
+  }
+  const first = await save({ photos: [new File([jpeg], 'one.jpg', { type: 'image/jpeg' })] })
+  const second = await save({ photos: [JSON.stringify(first.photos[0])] })
+  assert.equal(second.photos[0].id, first.photos[0].id)
+  assert.equal(second.profiles, null)
+  const withEnding = await save({
+    photos: [JSON.stringify(first.photos[0])],
+    media: { ending: new File([jpeg], 'ending.jpg', { type: 'image/jpeg' }) },
+  })
+  assert.ok(withEnding.ending.id)
+  const kept = await save({ photos: [JSON.stringify(first.photos[0])], media: { ending: JSON.stringify(withEnding.ending) } })
+  assert.equal(kept.ending.id, withEnding.ending.id)
+  const invalid = await fetch(base + '/api/admin/drafts/' + id, {
+    method: 'PUT',
+    headers: auth,
+    body: (() => {
+      const form = new FormData()
+      form.set('details', JSON.stringify({
+        groom: '기존신랑', bride: '기존신부', date: '2027-06-01', time: '13:30',
+        venue: '기존홀', hall: '', address: '서울시 종로구 1', greeting: '', subway: '', bus: '', parking: '', meal: '',
+        profiles: { groom: profile('이름이너무긴사람입니다'), bride: { name: '', job: '', hobbies: [], traits: '' } },
+      }))
+      form.set('publish', 'false')
+      form.append('photos', JSON.stringify(first.photos[0]))
+      return form
+    })(),
+  })
+  assert.equal(invalid.status, 400)
+})
+
+test('customer mail sends only when SMTP is configured and the owner asks', async t => {
+  const messages = []
+  const smtp = createNetServer(socket => {
+    socket.write('220 ready\r\n')
+    let buffer = ''
+    let data = false
+    socket.on('data', chunk => {
+      buffer += chunk
+      if (!data) {
+        const lines = buffer.split(/\r?\n/)
+        buffer = lines.pop()
+        for (const line of lines) {
+          if (line === 'AUTH LOGIN' || line.startsWith('MAIL FROM') || line.startsWith('RCPT TO') || line === 'EHLO movieday.local' || line === 'QUIT') {
+            socket.write('250 ok\r\n')
+          } else if (line === 'DATA') {
+            data = true
+            socket.write('354 go\r\n')
+          } else socket.write('235 ok\r\n')
+          if (line === 'QUIT') socket.end()
+        }
+      }
+      if (data && buffer.includes('\r\n.\r\n')) {
+        messages.push(buffer)
+        data = false
+        buffer = ''
+        socket.write('250 queued\r\n')
+      }
+    })
+  })
+  await new Promise(resolve => smtp.listen(0, '127.0.0.1', resolve))
+  t.after(() => smtp.close())
+  const { base, auth } = await listen(t, {
+    ORDER_SMTP_HOST: '127.0.0.1',
+    ORDER_SMTP_PORT: String(smtp.address().port),
+    ORDER_SMTP_USER: 'mailer',
+    ORDER_SMTP_PASS: 'secret',
+    ORDER_MAIL_FROM: 'studio@example.com',
+  })
+  const created = await (await fetch(base + '/api/orders', { method: 'POST', body: orderForm() })).json()
+  const order = (await (await fetch(base + '/api/admin/orders', { headers: auth })).json()).orders.find(item => item.number === created.number)
+  const drafted = await (await fetch(base + '/api/admin/orders/' + order.id + '/draft', { method: 'POST', headers: auth })).json()
+  const drafts = await (await fetch(base + '/api/admin/drafts', { headers: auth })).json()
+  const draft = drafts.find(item => item.id === drafted.invitationId)
+  const publish = new FormData()
+  publish.set('details', JSON.stringify({
+    groom: draft.groom, bride: draft.bride, date: draft.date, time: draft.time,
+    venue: draft.venue, hall: draft.hall, address: draft.address, greeting: draft.greeting,
+    subway: '', bus: '', parking: '', meal: '', accounts: draft.accounts, profiles: draft.profiles,
+  }))
+  publish.set('publish', 'true')
+  const response = await fetch(base + '/api/admin/drafts/' + draft.id, { method: 'PUT', headers: auth, body: publish })
+  assert.equal(response.status, 200, JSON.stringify(await response.clone().json()))
+  await fetch(base + '/api/admin/orders/' + order.id, {
+    method: 'PUT', headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ status: 'completed' }),
+  })
+  const sent = await (await fetch(base + '/api/admin/orders/' + order.id + '/send-link', { method: 'POST', headers: auth })).json()
+  assert.equal(sent.sent, true)
+  assert.equal(messages.length, 1)
+  const encoded = messages[0].split('\r\n\r\n').slice(1).join('').split('\r\n.\r\n')[0].replace(/\s/g, '')
+  assert.match(Buffer.from(encoded, 'base64').toString('utf8'), /모바일 청첩장/)
+})
