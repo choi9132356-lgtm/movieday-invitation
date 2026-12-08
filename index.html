@@ -6,6 +6,17 @@
     <meta name="theme-color" content="#f7f2e8">
     <meta name="robots" content="noindex, nofollow">
     <meta name="description" content="소중한 분들을 결혼식에 초대합니다.">
+    <link rel="preload" href="/fonts/pretendard/pretendard.css" as="style">
+    <link rel="stylesheet" href="/fonts/pretendard/pretendard.css">
+    <style>
+      .mv-splash body{background:#fbf7ee}
+      .mv-splash #app:empty{min-height:100svh;display:grid;place-content:center;justify-items:center;gap:.9rem;color:#3f5a47;font:600 .95rem/1.6 "Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;letter-spacing:-.02em}
+      .mv-splash #app:empty::before{content:"\2665";font-size:1.6rem;color:#a98a5a;animation:mvbeat 1.4s ease-in-out infinite}
+      .mv-splash #app:empty::after{content:"청첩장을 열고 있어요"}
+      @keyframes mvbeat{50%{transform:scale(1.25);opacity:.55}}
+      @media (prefers-reduced-motion:reduce){.mv-splash #app:empty::before{animation:none}}
+    </style>
+    <script>if(/^\/(w\/|$)/.test(location.pathname))document.documentElement.classList.add("mv-splash")</script>
     <title>모바일 청첩장 | 무비데이</title>
   </head>
   <body>

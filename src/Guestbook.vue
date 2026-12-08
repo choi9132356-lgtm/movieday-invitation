@@ -90,7 +90,7 @@ function openForm() {
       <span v-else-if="loadFailed">축하 메시지를 불러오지 못했어요.<br>잠시 후 다시 확인해 주세요.</span>
       <span v-else>아직 남겨진 축하가 없어요.<br>첫 번째 마음을 전해 주세요.</span>
     </p>
-    <button class="button guestbook-open" type="button" aria-haspopup="dialog" @click="openForm"><span aria-hidden="true">✎</span> 방명록 남기기</button>
+    <button class="button primary guestbook-open" type="button" aria-haspopup="dialog" @click="openForm"><span aria-hidden="true">✎</span> 방명록 남기기</button>
     <dialog ref="dialog" class="guestbook-dialog" aria-labelledby="guestbook-dialog-title" @cancel.prevent="!busy && dialog.close()">
       <header>
         <h3 id="guestbook-dialog-title">방명록 작성</h3>
@@ -111,6 +111,7 @@ function openForm() {
     <p v-if="status" role="status">{{ status }}</p>
     <ul v-if="comments.length" class="guestbook-list">
       <li v-for="comment in comments" :key="comment.id">
+        <span class="guestbook-avatar" aria-hidden="true">{{ comment.author.trim().slice(0, 1) }}</span>
         <div class="guestbook-meta">
           <strong>{{ comment.author }}</strong>
           <time :datetime="new Date(comment.created).toISOString()">{{ date.format(comment.created) }}</time>

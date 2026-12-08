@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import App from './App.vue'
 import { invitationFromDraft } from './invitations.js'
 import './style.css'
+import './invitation-refresh.css'
 
 const path = location.pathname.replace(/\/+$/, '') || '/'
 const publishedPath = /^\/w\/([a-f0-9-]{36})\/?$/.exec(location.pathname)
