@@ -89,7 +89,17 @@
 .order-page :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .order-page input::placeholder, .order-page textarea::placeholder { color: #6f6860; }
 .order-check { display: flex !important; grid-template-columns: auto 1fr; gap: .7rem; align-items: flex-start; font-weight: 450; line-height: 1.55; }
-.order-check input { width: 1.2rem; height: 1.2rem; min-height: 1.2rem; margin-top: .2rem; accent-color: var(--accent); }
+.order-check input {
+  flex: none;
+  width: auto;
+  height: auto;
+  min-width: auto;
+  min-height: auto;
+  margin-top: .2rem;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.order-check > span { min-width: 0; }
 .order-files { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .15rem; }
 .order-files img { width: 4.4rem; height: 4.4rem; object-fit: cover; border-radius: .75rem; box-shadow: var(--shadow); }
 .order-page .order-submit {
