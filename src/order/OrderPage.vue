@@ -219,7 +219,7 @@ async function sendOrder() {
   <div class="order-page">
     <div class="order-wrap">
       <header>
-        <a href="/">무비데이</a>
+        <a href="/order">무비데이</a>
         <a href="/order/lookup">주문 찾기</a>
       </header>
       <template v-if="result">

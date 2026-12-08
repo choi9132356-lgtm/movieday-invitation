@@ -34,7 +34,7 @@ async function lookup() {
   <div class="order-page">
     <div class="order-wrap">
       <header>
-        <a href="/">무비데이</a>
+        <a href="/order">무비데이</a>
         <a href="/order">청첩장 신청</a>
       </header>
       <h1>신청 내역 찾기</h1>
