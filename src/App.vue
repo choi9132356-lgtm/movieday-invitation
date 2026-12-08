@@ -42,16 +42,6 @@ const portraits = {
   신랑: invitation.groomPortrait || '/storybook/groom-portrait.jpg',
   신부: invitation.bridePortrait || '/storybook/bride-portrait.jpg',
 }
-const profiles = [
-  { key: 'groom', name: couple.groom, role: '신랑', intro: invitation.groomIntro, video: invitation.groomProfileVideo, image: invitation.groomProfileImage },
-  { key: 'bride', name: couple.bride, role: '신부', intro: invitation.brideIntro, video: invitation.brideProfileVideo, image: invitation.brideProfileImage },
-].map(person => ({
-  ...person,
-  cardName: person.intro?.name || person.name,
-  job: person.intro?.job || '',
-  hobbies: person.intro?.hobbies || [],
-  traits: person.intro?.traits || [],
-})).filter(person => person.job || person.hobbies.length || person.traits.length || person.video || person.image)
 const coverFailed = ref(false)
 const directions = [
   { label: '지하철', icon: '🚇', text: venue.subway },
@@ -175,7 +165,6 @@ function navigateSection(event) {
     </a>
     <nav aria-label="청첩장 메뉴">
       <a v-if="greeting.length" href="#greeting">인사말</a>
-      <a v-if="profiles.length" href="#profiles">소개</a>
       <a v-if="photos.length" href="#gallery">갤러리</a>
       <a href="#location">오시는 길</a>
       <a v-if="accounts.length" href="#accounts">마음</a>
@@ -199,31 +188,6 @@ function navigateSection(event) {
         <div class="greeting-divider" aria-hidden="true">♥</div>
         <p class="greeting-copy"><span v-for="(line, index) of greeting" :key="index">{{ line }}</span></p>
         <p class="greeting-names">{{ couple.groom }} <span>·</span> {{ couple.bride }}</p>
-      </div>
-    </section>
-
-    <section v-if="profiles.length" id="profiles" class="section profiles-section" aria-labelledby="profiles-title">
-      <p class="eyebrow">GROOM &amp; BRIDE</p>
-      <h2 id="profiles-title">신랑 · 신부 소개</h2>
-      <div class="profiles">
-        <article v-for="person in profiles" :key="person.key" class="profile-card">
-          <p class="profile-role">{{ person.role }}</p>
-          <h3>{{ person.cardName }}</h3>
-          <video v-if="person.video" :src="person.video" :poster="person.image || undefined" controls playsinline preload="metadata">
-            브라우저에서 영상 재생을 지원하지 않습니다.
-          </video>
-          <img v-else-if="person.image" :src="person.image" :alt="person.cardName + ' 프로필'" loading="lazy">
-          <div class="profile-copy">
-            <p v-if="person.job"><span>직업</span>{{ person.job }}</p>
-            <div v-if="person.hobbies.length">
-              <span>취미</span>
-              <ul>
-                <li v-for="hobby in person.hobbies" :key="hobby">{{ hobby }}</li>
-              </ul>
-            </div>
-            <p v-if="person.traits.length"><span>성격·특징</span>{{ person.traits.join(' ') }}</p>
-          </div>
-        </article>
       </div>
     </section>
 
