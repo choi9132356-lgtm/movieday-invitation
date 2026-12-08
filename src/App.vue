@@ -347,7 +347,7 @@ function navigateSection(event) {
         </div>
       </div>
       <p v-if="invitation.isSample" class="sample-note">확인용 미리보기입니다. 이름과 예식 정보는 예시입니다.</p>
-      <p v-if="invitationId === 'home'" class="sample-note"><a href="/order">애니메이션 청첩장 신청하기</a></p>
+      <p v-if="invitationId === 'home'" class="sample-note"><a href="/order">애니메이션 청첩장 신청하기</a> · <a href="/order/lookup">신청 내역 찾기</a></p>
     </footer>
   </main>
 

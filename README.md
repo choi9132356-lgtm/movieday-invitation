@@ -77,6 +77,8 @@ pnpm preview
 - `ORDER_DAILY_CAP` 하루 접수 상한(한국 시간). 없으면 20. 0이면 신청을 받지 않습니다.
 - `ORDER_RATE_PER_HOUR` 같은 주소에서 한 시간에 접수할 수 있는 주문 수. 없으면 5
 - `ORDER_ATTEMPT_PER_HOUR` 잘못된 신청 포함 시도 상한. 없으면 30
+- `ORDER_LOOKUP_PER_HOUR` 주문 찾기 시도 상한. 없으면 10
+- 접수 메일은 `ORDER_SMTP_HOST`와 `ORDER_MAIL_FROM`이 있을 때만 나갑니다. 포트는 `ORDER_SMTP_PORT`(없으면 587, `ORDER_SMTP_SECURE=1`이면 465). 로그인은 `ORDER_SMTP_USER`, `ORDER_SMTP_PASS`
 - `ORDER_WEBHOOK_URL` 새 주문과 상태 변경 알림 주소. 선택
 - `ORDER_WEBHOOK_SECRET` 알림 본문 HMAC 비밀키. 주소가 있으면 필요합니다. 서명은 `X-Movieday-Signature`와 `X-Hub-Signature-256`에 같이 붙습니다.
 - `ORDER_SMTP_HOST`, `ORDER_SMTP_PORT`, `ORDER_SMTP_USER`, `ORDER_SMTP_PASS`, `ORDER_MAIL_FROM` 고객 메일. 전부 없어도 됩니다. `ORDER_SMTP_SECURE=1`이면 465 포트 TLS

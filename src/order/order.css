@@ -27,6 +27,13 @@
 .order-submit { width: 100%; min-height: 3rem; margin-top: 1rem; background: #805b2e; color: white; border-color: #805b2e; font-weight: 700; }
 .order-submit:disabled { opacity: .6; }
 .order-error { padding: .8rem 1rem; background: #fff1ee; border: 1px solid #e3b2aa; border-radius: .8rem; }
+.order-error-submit { margin: 1rem 0 .6rem; }
+.order-invalid { outline: 2px solid #922b29; outline-offset: 2px; }
+.order-link-row { display: flex; gap: .4rem; align-items: center; }
+.order-link-row input { flex: 1; }
+.order-link-row button { min-height: 2.75rem; padding: 0 .8rem; white-space: nowrap; }
+.order-counter { color: #5c4d40; font-size: .82rem; font-weight: 400; }
+.order-counter.over { color: #922b29; font-weight: 700; }
 .order-result { background: #fffaf1; border: 1px solid #e3c890; border-radius: 1rem; padding: 1rem; }
 .order-result strong { font-size: 1.35rem; letter-spacing: .02em; }
 .order-page .draft-banner { padding: .8rem 1rem; background: #fff4d8; border: 1px solid #e3c890; border-radius: .8rem; font-size: .9rem; }

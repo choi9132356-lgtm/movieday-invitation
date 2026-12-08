@@ -18,11 +18,13 @@ const numberAlphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const hourMs = 60 * 60 * 1000
 const attempts = new Map()
 const successes = new Map()
+const lookups = new Map()
 let lastSweep = 0
 
 export function resetOrderLimits() {
   attempts.clear()
   successes.clear()
+  lookups.clear()
   lastSweep = 0
 }
 
@@ -60,6 +62,10 @@ function ordersPerHour() {
 
 function attemptsPerHour() {
   return boundedInt('ORDER_ATTEMPT_PER_HOUR', 30, 5000)
+}
+
+function lookupsPerHour() {
+  return boundedInt('ORDER_LOOKUP_PER_HOUR', 10, 200)
 }
 
 function bankInstructions() {
@@ -264,6 +270,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
   const listOrders = db.prepare(`SELECT * FROM orders WHERE (? = '' OR status = ?) ORDER BY created_at DESC LIMIT 200`)
   const readOrder = db.prepare('SELECT * FROM orders WHERE id = ?')
   const readByToken = db.prepare('SELECT * FROM orders WHERE access_token = ?')
+  const findByNumber = db.prepare('SELECT access_token, email, phone FROM orders WHERE number = ?')
   const filesFor = db.prepare(`SELECT id, order_id, role, name, type, length(contents) AS size, position, created_at
     FROM order_files WHERE order_id = ? ORDER BY role, position, created_at`)
   const filesForMany = orderIds => orderIds.length
@@ -868,6 +875,28 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     })
   }
 
+  const lookupMiss = '주문번호와 연락처가 일치하는 주문을 찾지 못했습니다.'
+
+  async function lookupOrder(req, res) {
+    if (!sameSite(req)) throw new OrderError(403, '주문 찾기 화면에서 조회해 주세요.')
+    if (!allow(lookups, clientIp(req), Date.now(), lookupsPerHour())) {
+      req.resume()
+      throw new OrderError(429, '잠시 후 다시 시도해 주세요.', { reason: 'rate' })
+    }
+    const input = await readJson(req)
+    const number = typeof input?.number === 'string' ? input.number.trim().toUpperCase() : ''
+    const contact = typeof input?.contact === 'string' ? input.contact.trim() : ''
+    const order = /^MD\d{6}-[A-Z2-9]{4}$/.test(number) ? findByNumber.get(number) : null
+    const digits = contact.replace(/\D/g, '')
+    const email = contact.toLowerCase()
+    const matched = order && (
+      (email.includes('@') && order.email === email) ||
+      (digits.length >= 9 && order.phone.replace(/\D/g, '') === digits)
+    )
+    if (!matched) throw new OrderError(404, lookupMiss)
+    json(res, 200, { statusPath: '/order/s/' + order.access_token })
+  }
+
   function orderFromToken(token) {
     if (!/^[a-f0-9]{32}$/.test(token)) throw new OrderError(404, '주문을 찾을 수 없습니다.')
     const order = readByToken.get(token)
@@ -1089,6 +1118,10 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
         await createOrder(req, res)
         return true
       }
+      if (path === '/api/orders/lookup' && req.method === 'POST') {
+        await lookupOrder(req, res)
+        return true
+      }
       const access = /^\/api\/orders\/access\/([a-f0-9]{32})(?:\/(select|revision|files\/([0-9a-f-]{36})))?$/.exec(path)
       if (access) {
         const [, token, action, fileId] = access
@@ -1164,7 +1197,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
         markDelivered(req, res, delivered[1])
         return true
       }
-      if (path === '/api/orders' || path === '/api/order-info' || path.startsWith('/api/orders/access/') || path.startsWith('/api/admin/orders')) {
+      if (path === '/api/orders' || path === '/api/orders/lookup' || path === '/api/order-info' || path.startsWith('/api/orders/access/') || path.startsWith('/api/admin/orders')) {
         json(res, 405, { error: '지원하지 않는 요청입니다.' })
         return true
       }
