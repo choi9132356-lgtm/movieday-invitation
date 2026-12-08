@@ -7,6 +7,7 @@ import { resolvePublicPath } from './public-paths.js'
 
 import { invitationHtml } from './invitation-html.js'
 import { logMailEnv } from './mail.js'
+import { orderPreviewHtml } from './order-preview.js'
 
 logMailEnv()
 
@@ -43,9 +44,20 @@ async function staticPage(req, res) {
     return res.end()
   }
   const route = resolvePublicPath(path)
-  if (route.type === 'redirect' && ['GET', 'HEAD'].includes(req.method)) {
-    res.writeHead(302, { Location: route.location, 'Cache-Control': 'no-store' })
-    return res.end()
+  const orderPage = path.replace(/\/$/, '') === '/order' || path === '/'
+  if (orderPage && ['GET', 'HEAD'].includes(req.method)) {
+    const template = await readFile(resolve(root, 'index.html'), 'utf8')
+    const html = orderPreviewHtml(template)
+    const body = Buffer.from(html)
+    const headers = {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Length': body.length,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    }
+    if (route.type === 'redirect') headers.Location = route.location
+    res.writeHead(route.type === 'redirect' ? 302 : 200, headers)
+    return res.end(req.method === 'HEAD' ? undefined : body)
   }
   const appPage = route.type === 'app'
   const file = resolve(root, appPage ? 'index.html' : '.' + path)
