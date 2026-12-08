@@ -260,8 +260,8 @@ async function sendOrder() {
         <p v-if="closed" class="order-error" role="status">오늘은 신청이 마감되었습니다. 내일 다시 신청해 주세요.</p>
         <p v-if="error" class="order-error" role="alert">{{ error }}</p>
 
-        <fieldset v-for="person in people" :key="person.key" :disabled="sending || closed">
-          <legend>{{ person.label }} 프로필 카드</legend>
+        <fieldset v-for="person in people" :key="person.key" :disabled="sending || closed" :aria-labelledby="person.key + '-section'">
+          <h2 class="order-section-title" :id="person.key + '-section'">{{ person.label }} 프로필 카드</h2>
           <p class="order-note">카드에 그대로 들어갑니다. 이름 10자, 직업 15자, 취미 1~3개(각 12자), 성격·특징은 줄바꿈으로 최대 3문장이고 한 문장은 40자까지입니다.</p>
           <div class="order-grid">
             <label>{{ person.label }} 이름 <span class="order-counter">{{ chars(form.profiles[person.key].name) }}/{{ profileLimits.name }}</span><input v-model.trim="form.profiles[person.key].name" required maxlength="10" :data-field="person.key + '-name'" :autocomplete="person.key === 'groom' ? 'name' : 'off'"></label>
@@ -279,8 +279,8 @@ async function sendOrder() {
           </div>
         </fieldset>
 
-        <fieldset :disabled="sending || closed">
-          <legend>예식 정보</legend>
+        <fieldset :disabled="sending || closed" aria-labelledby="wedding-section">
+          <h2 class="order-section-title" id="wedding-section">예식 정보</h2>
           <div class="order-grid">
             <label>예식 날짜<input v-model="form.date" data-field="date" type="date" required min="1900-01-01" max="9999-12-31"></label>
             <label>예식 시간 (한국 시간)<input v-model="form.time" data-field="time" type="time" required></label>
@@ -291,8 +291,8 @@ async function sendOrder() {
           </div>
         </fieldset>
 
-        <fieldset :disabled="sending || closed">
-          <legend>오시는 길 · 안내 <span class="order-note">선택</span></legend>
+        <fieldset :disabled="sending || closed" aria-labelledby="directions-section">
+          <h2 class="order-section-title" id="directions-section">오시는 길 · 안내 <span class="order-note">선택</span></h2>
           <div class="order-grid">
             <label>지하철<textarea v-model.trim="form.subway" rows="2" maxlength="300"></textarea></label>
             <label>버스<textarea v-model.trim="form.bus" rows="2" maxlength="300"></textarea></label>
@@ -301,18 +301,18 @@ async function sendOrder() {
           </div>
         </fieldset>
 
-        <fieldset :disabled="sending || closed">
-          <legend>초대 문구 <span class="order-note">선택</span></legend>
+        <fieldset :disabled="sending || closed" aria-labelledby="greeting-section">
+          <h2 class="order-section-title" id="greeting-section">초대 문구 <span class="order-note">선택</span></h2>
           <label>비워 두면 아래 기본 문구를 사용합니다
             <textarea v-model.trim="form.greeting" rows="5" maxlength="1000" :placeholder="defaultGreeting"></textarea>
           </label>
         </fieldset>
 
-        <fieldset :disabled="sending || closed">
-          <legend>마음 전하실 계좌 <span class="order-note">선택, 최대 4곳</span></legend>
+        <fieldset :disabled="sending || closed" aria-labelledby="accounts-section">
+          <h2 class="order-section-title" id="accounts-section">마음 전하실 계좌 <span class="order-note">선택, 최대 4곳</span></h2>
           <div class="order-grid">
             <fieldset v-for="{ key, label } in accountSides" :key="key" class="order-account">
-              <legend>{{ label }}</legend>
+              <h3 class="order-section-title">{{ label }}</h3>
               <div class="order-grid">
                 <label>은행<input v-model.trim="form.accounts[key].bank" maxlength="40"></label>
                 <label>예금주<input v-model.trim="form.accounts[key].holder" maxlength="40"></label>
@@ -322,8 +322,8 @@ async function sendOrder() {
           </div>
         </fieldset>
 
-        <fieldset :disabled="sending || closed">
-          <legend>사진</legend>
+        <fieldset :disabled="sending || closed" aria-labelledby="photos-section">
+          <h2 class="order-section-title" id="photos-section">사진</h2>
           <div class="order-grid">
             <label>신랑 얼굴 사진 (1~4장)
               <input data-field="groom-photo" type="file" accept="image/jpeg,image/png,image/webp" multiple required @change="onGroomFaces">
@@ -347,8 +347,8 @@ async function sendOrder() {
           </div>
         </fieldset>
 
-        <fieldset :disabled="sending || closed">
-          <legend>주문자</legend>
+        <fieldset :disabled="sending || closed" aria-labelledby="orderer-section">
+          <h2 class="order-section-title" id="orderer-section">주문자</h2>
           <div class="order-grid">
             <label>주문자 이름<input v-model.trim="form.ordererName" data-field="orderer-name" required maxlength="30" autocomplete="name"></label>
             <label>휴대폰 번호<input v-model.trim="form.phone" data-field="phone" type="tel" required maxlength="30" autocomplete="tel" placeholder="010-0000-0000"></label>
@@ -357,8 +357,8 @@ async function sendOrder() {
           <p class="order-note">주문자 이름과 휴대폰 번호로 신청 내역을 다시 찾습니다. 완성 안내는 이메일로 갑니다.</p>
         </fieldset>
 
-        <fieldset :disabled="sending || closed">
-          <legend>동의</legend>
+        <fieldset :disabled="sending || closed" aria-labelledby="consent-section">
+          <h2 class="order-section-title" id="consent-section">동의</h2>
           <div class="order-grid">
             <label class="order-check"><input v-model="form.terms" data-field="terms" type="checkbox" required> <span><a href="/terms" target="_blank" rel="noopener">이용약관</a>을 읽었고 동의합니다.</span></label>
             <label class="order-check"><input v-model="form.privacy" data-field="privacy" type="checkbox" required> <span><a href="/privacy" target="_blank" rel="noopener">개인정보 처리방침</a>에 동의합니다. 얼굴 사진은 캐릭터 제작에 사용하며, 고객 사진과 생성 파일은 완성 또는 취소 후 30일, 청첩장 페이지는 예식일로부터 6개월 뒤 삭제될 수 있습니다.</span></label>
