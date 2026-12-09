@@ -119,3 +119,23 @@ curl -u "admin:$ADMIN_PASSWORD" \
 `POST .../deliver`는 표지, 카드 둘, 영상이 있어야 합니다. 서버가 청첩장을 만들어 바로 공개하고, 메일이 설정되어 있으면 고객에게 링크를 보냅니다. 사장님 승인 단계는 없습니다. 수정 요청 뒤에 파일을 다시 올리고 `deliver`를 부르면 같은 링크의 내용이 바뀝니다.
 
 진행 중 상태는 `PUT`으로 `generating_drafts`, `producing`, `failed`를 보낼 수 있습니다.
+
+## 주문 시트
+
+`ORDER_SHEET_ID`가 있으면 서버가 구글 시트 `주문` 탭에 주문 한 줄씩 적습니다. 봇이 시트를 직접 고치지 않습니다. 새 주문은 줄을 추가하고, 상태가 바뀌면 주문번호로 찾은 그 줄을 갱신합니다. 대상 상태는 `payment_confirmed`, `generating_drafts`, `awaiting_selection`, `producing`, `completed`, `failed`, `revision_requested`, `cancelled`입니다. `cancelled`도 줄을 남기고 상태는 `취소`입니다.
+
+시트 오류와 약 10초 제한은 주문 생성, 상태 변경, 웹훅에 영향을 주지 않습니다. 실패는 서버 로그에만 남고, 비밀키는 로그에 찍지 않습니다. `ORDER_SHEET_ID`가 비어 있으면 이 기능은 꺼집니다.
+
+인증은 지메일 토큰이 아닙니다. 지메일 범위는 `gmail.send`뿐이라 시트에 쓸 수 없습니다. `ORDER_SHEET_SERVICE_ACCOUNT` 서비스 계정을 쓰고, 시트는 그 이메일에 편집자로 공유되어 있어야 합니다. 만드는 방법은 README의 주문 구글 시트 절에 있습니다.
+
+열: 주문번호, 접수일시(KST), 신랑 이름, 신부 이름, 연락처, 이메일, 예식 일시, 예식장, 상품/옵션, 금액, 주문자 이름, 상태, 입금확인 일시, 관리 링크, 청첩장 링크, 메모. 주문 모델에 입금자명과 상품 옵션 필드는 없습니다. 주문자 이름을 적고, 상품/옵션 값은 `모바일 청첩장`입니다. 관리 링크는 그 주문의 `/admin/orders?order=<id>`입니다. 청첩장 링크는 공개된 뒤에만 채웁니다.
+
+이미 있는 주문을 한 번에 넣거나 같은 주문번호 줄을 갱신하려면 관리자 화면 `/admin`의 버튼을 쓰거나 아래를 호출합니다. 봇 진행에는 필요 없습니다.
+
+```sh
+curl -u "admin:$ADMIN_PASSWORD" \
+  -X POST \
+  "https://invite.movieday.co.kr/api/admin/orders/sheet-backfill"
+```
+
+성공하면 `{ "ok": true, "updated": 0, "appended": 12, "total": 12 }`입니다. 시트가 꺼져 있으면 `ok`가 `false`이고 주문 데이터는 바뀌지 않습니다.

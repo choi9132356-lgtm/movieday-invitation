@@ -7,9 +7,11 @@ import { resolvePublicPath } from './public-paths.js'
 
 import { invitationHtml } from './invitation-html.js'
 import { logMailEnv } from './mail.js'
+import { logOrderSheetEnv } from './order-sheet.js'
 import { orderPreviewHtml } from './order-preview.js'
 
 logMailEnv()
+logOrderSheetEnv()
 
 const root = resolve('dist')
 const password = process.env.ADMIN_PASSWORD
