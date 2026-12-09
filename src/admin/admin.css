@@ -5,8 +5,10 @@
   font-family: system-ui, sans-serif;
   font-size: 16px;
 }
-.admin-bar { display: flex; align-items: center; gap: 1rem; padding: 1rem clamp(1rem, 4vw, 3rem); background: #183629; color: #fff; }
+.admin-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem; padding: 1rem clamp(1rem, 4vw, 3rem); background: #183629; color: #fff; }
 .admin-bar a { color: #fff; margin-left: auto; font-weight: 700; }
+.admin-bar .admin-sheet { margin-left: auto; background: transparent; color: #fff; border-color: rgba(255, 255, 255, .55); }
+.admin-bar .admin-sheet + a { margin-left: 0; }
 .admin-bar strong { font-size: 1.2rem; }
 .admin-layout { display: grid; grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr); gap: 1.5rem; max-width: 74rem; margin: auto; padding: clamp(1rem, 4vw, 2.5rem); align-items: start; }
 .admin-side, .admin-main { background: #fff; border: 1px solid #d9dfd7; border-radius: 1rem; padding: clamp(1rem, 3vw, 2rem); }

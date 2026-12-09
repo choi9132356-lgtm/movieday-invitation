@@ -2,6 +2,7 @@ import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { validatedAccounts } from './guestbook.js'
 import { sendMail, canSendMail, logMailFailure, mailFailureFields } from './mail.js'
+import { backfillOrderSheet, recordOrderOnSheet } from './order-sheet.js'
 import { invitationUrl } from '../src/invitation-url.js'
 import { contactChannelsText, studioContacts } from '../src/contacts.js'
 import {
@@ -280,6 +281,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
   const countToday = db.prepare('SELECT count(*) AS total FROM orders WHERE created_at >= ?')
   const numberTaken = db.prepare('SELECT 1 FROM orders WHERE number = ?')
   const listOrders = db.prepare(`SELECT * FROM orders WHERE (? = '' OR status = ?) ORDER BY created_at DESC LIMIT 200`)
+  const allOrders = db.prepare('SELECT * FROM orders ORDER BY created_at ASC')
   const readOrder = db.prepare('SELECT * FROM orders WHERE id = ?')
   const readByToken = db.prepare('SELECT * FROM orders WHERE access_token = ?')
   const filesFor = db.prepare(`SELECT id, order_id, role, name, type, length(contents) AS size, position, created_at
@@ -511,6 +513,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     successes.set(ip, recorded)
     const bank = bankInstructions()
     deliverWebhook(id, { event: 'order.created', orderId: id, number, createdAt: now })
+    rememberSheet(readOrder.get(id), req)
     const statusPath = '/order/s/' + accessToken
     void sendOrderMail(req, payload.email, statusLetter({
       groom: payload.groom, bride: payload.bride, number, statusUrl: originFor(req, statusPath),
@@ -667,6 +670,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
           ...(status === 'revision_requested' && note.trim() ? { note: note.trim().slice(0, 300) } : {}),
         }, { required: true })
       }
+      rememberSheet(readOrder.get(id), req)
       detail(req, res, id)
     })
   }
@@ -816,6 +820,69 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       throw error
     }
     json(res, 201, { invitationId, existed: false })
+  }
+
+  function parsedPayload(order) {
+    try {
+      const payload = JSON.parse(order.payload)
+      return payload && typeof payload === 'object' ? payload : {}
+    } catch {
+      return {}
+    }
+  }
+
+  function sheetOrder(order, req) {
+    const payload = parsedPayload(order)
+    let paymentConfirmedAt = 0
+    let note = ''
+    for (const event of eventsFor.all(order.id)) {
+      if (event.kind !== 'status' || !event.detail) continue
+      let detail = null
+      try { detail = JSON.parse(event.detail) } catch { detail = null }
+      if (!detail || typeof detail !== 'object') continue
+      if (!paymentConfirmedAt && detail.to === 'payment_confirmed') paymentConfirmedAt = event.created_at
+      if (typeof detail.note === 'string' && detail.note.trim()) note = detail.note.trim()
+    }
+    if (!note && order.status === 'failed' && order.failure_note) note = String(order.failure_note).trim()
+    let invitationHref = ''
+    if (order.invitation_id && invitationRow.get(order.invitation_id)?.published) {
+      invitationHref = originFor(req, '/w/' + order.invitation_id)
+    }
+    return {
+      number: order.number,
+      createdAt: order.created_at,
+      groom: order.groom,
+      bride: order.bride,
+      phone: order.phone,
+      email: order.email,
+      weddingDate: payload.date || order.wedding_date || '',
+      weddingTime: payload.time || '',
+      venue: payload.venue || '',
+      hall: payload.hall || '',
+      amount: order.amount,
+      ordererName: order.orderer_name || '',
+      status: order.status,
+      paymentConfirmedAt: paymentConfirmedAt || null,
+      note,
+      adminUrl: originFor(req, '/admin/orders?order=' + order.id),
+      invitationUrl: invitationHref,
+    }
+  }
+
+  function rememberSheet(order, req) {
+    if (!order) return
+    try {
+      recordOrderOnSheet(sheetOrder(order, req))
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error || '')
+      console.error('주문 시트 기록 실패 ' + (order.number || '') + ': ' + message.slice(0, 200))
+    }
+  }
+
+  async function backfillSheet(req, res) {
+    if (!sameSite(req)) throw new OrderError(403, '관리자 화면에서 실행해 주세요.')
+    const orders = allOrders.all()
+    json(res, 200, await backfillOrderSheet(orders.map(order => sheetOrder(order, req))))
   }
 
   function originFor(req, path) {
@@ -987,6 +1054,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     chooseDraft.run(draftId, now, order.id)
     insertEvent.run(order.id, 'draft_selected', draftId, now)
     deliverWebhook(order.id, { event: 'draft_selected', orderId: order.id, draftId, changedAt: now }, { required: true })
+    rememberSheet(readOrder.get(order.id), req)
     json(res, 200, publicOrder(readOrder.get(order.id), req))
   }
 
@@ -1014,6 +1082,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     const now = Date.now()
     const fileId = randomUUID()
     const position = replace ? existing.find(file => file.id === replace).position : existing.length
+    let movedToSelection = false
     db.exec('BEGIN IMMEDIATE')
     try {
       if (replace) db.prepare('DELETE FROM order_files WHERE id = ? AND order_id = ?').run(replace, id)
@@ -1022,12 +1091,14 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       if (count >= 2 && ['payment_confirmed', 'generating_drafts'].includes(order.status)) {
         updateStatus.run('awaiting_selection', order.revision_count, order.files_purge_at, '', now, id)
         insertEvent.run(id, 'status', JSON.stringify({ from: order.status, to: 'awaiting_selection', note: '' }), now)
+        movedToSelection = true
       }
       db.exec('COMMIT')
     } catch (error) {
       db.exec('ROLLBACK')
       throw error
     }
+    if (movedToSelection) rememberSheet(readOrder.get(id), req)
     detail(req, res, id)
   }
 
@@ -1119,6 +1190,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     sendOrderMail(req, saved.email, customerLetter({
       groom: saved.groom, bride: saved.bride, guestUrl, manageUrl: guestUrl + '#manage=' + manageKey,
     }), id)
+    rememberSheet(saved, req)
     json(res, 200, { invitationId, invitationUrl: guestUrl, status: 'completed', emailed: canSendMail() })
   }
 
@@ -1164,6 +1236,10 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
           return true
         }
         json(res, 405, { error: '지원하지 않는 요청입니다.' })
+        return true
+      }
+      if (path === '/api/admin/orders/sheet-backfill' && req.method === 'POST') {
+        await backfillSheet(req, res)
         return true
       }
       if (path === '/api/admin/orders' && req.method === 'GET') {

@@ -41,7 +41,9 @@ async function load() {
     statuses.value = body.statuses
     bank.value = body.bank
     mailConfigured.value = body.mailConfigured
-    if (!orders.value.some(order => order.id === selectedId.value)) selectedId.value = orders.value[0]?.id || ''
+    const requested = new URLSearchParams(location.search).get('order')
+    if (!selectedId.value && requested && orders.value.some(order => order.id === requested)) selectedId.value = requested
+    else if (!orders.value.some(order => order.id === selectedId.value)) selectedId.value = orders.value[0]?.id || ''
   } catch (error) {
     message.value = error.message
   }

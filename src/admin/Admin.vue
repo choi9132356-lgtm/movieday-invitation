@@ -42,6 +42,8 @@ const serverReady = ref(false)
 const publicLink = ref('')
 const managerLink = ref('')
 const urls = []
+const sheetBusy = ref(false)
+const sheetMessage = ref('')
 
 onMounted(async () => {
   document.title = '청첩장 관리 | 무비데이'
@@ -231,6 +233,23 @@ function clearPreview() {
   for (const url of urls.splice(0)) URL.revokeObjectURL(url)
 }
 
+async function backfillSheet() {
+  if (sheetBusy.value) return
+  if (!window.confirm('저장된 주문을 구글 시트에 넣습니다. 이미 있는 주문번호는 그 줄을 갱신합니다.')) return
+  sheetBusy.value = true
+  sheetMessage.value = '주문 시트에 넣는 중…'
+  try {
+    const response = await fetch('/api/admin/orders/sheet-backfill', { method: 'POST' })
+    const body = await response.json().catch(() => null)
+    if (!response.ok || !body?.ok) throw new Error(body?.error || '주문 시트를 갱신하지 못했습니다.')
+    sheetMessage.value = '주문 시트에 반영했습니다. 새 줄 ' + body.appended + '건, 갱신 ' + body.updated + '건.'
+  } catch (error) {
+    sheetMessage.value = error instanceof TypeError ? '주문 시트에 연결하지 못했습니다.' : error.message
+  } finally {
+    sheetBusy.value = false
+  }
+}
+
 async function showPreview() {
   if (!form.value.reportValidity()) return
   preview.value = invitationFromDraft(draft.value, mediaUrl)
@@ -244,6 +263,7 @@ async function showPreview() {
     <header class="admin-bar">
       <strong>무비데이</strong>
       <span>청첩장 관리</span>
+      <button type="button" class="admin-sheet" :disabled="sheetBusy" @click="backfillSheet">기존 주문 시트에 넣기</button>
       <a href="/admin/orders">주문</a>
     </header>
     <div class="admin-layout">
@@ -258,6 +278,7 @@ async function showPreview() {
         </button>
       </aside>
       <main class="admin-main">
+        <p v-if="sheetMessage" class="admin-note" role="status">{{ sheetMessage }}</p>
         <h1>청첩장 편집</h1>
         <p class="admin-note">{{ serverReady ? '초안은 관리자만 볼 수 있습니다. 공개하기를 누르면 공유 링크가 발급됩니다.' : '로컬 미리보기에서는 초안이 이 브라우저에 저장됩니다.' }}</p>
         <form ref="form" @submit.prevent>
