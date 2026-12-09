@@ -502,6 +502,49 @@ test('a customer can find orders by orderer name and phone', async t => {
   assert.equal(limited.status, 429)
 })
 
+test('an order saved before orderer names existed can be found by the couple name', async t => {
+  const { base, directory } = await listen(t, { ORDER_LOOKUP_PER_HOUR: '20' })
+  const now = Date.now()
+  const legacy = new DatabaseSync(join(directory, 'invitations.sqlite'))
+  legacy.prepare(`INSERT INTO orders (
+    id, number, status, payload, consents, amount, email, phone, groom, bride, wedding_date, created_at, updated_at
+  ) VALUES (?, 'MD261208-48C2', 'awaiting_payment', '{}', '{}', 10000, 'old@example.com', '010-5555-1212', '서예찬', '고서걽', '2026-12-20', ?, ?)`).run(
+    '11111111-1111-4111-8111-111111111111', now - 1000, now - 1000,
+  )
+  legacy.close()
+
+  const created = await (await fetch(base + '/api/orders', { method: 'POST', body: orderForm() })).json()
+  const groomOfNew = await fetch(base + '/api/orders/lookup', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ordererName: '김민준', phone: '010-1234-5678' }),
+  })
+  assert.equal(groomOfNew.status, 404)
+
+  async function lookup(ordererName, phone, headers = {}) {
+    return fetch(base + '/api/orders/lookup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: JSON.stringify({ ordererName, phone }),
+    })
+  }
+  const byGroom = await (await lookup('서 예찬', '01055551212')).json()
+  assert.match(byGroom.statusPath, /^\/order\/s\/[a-f0-9]{32}$/)
+  assert.equal(byGroom.matches.length, 1)
+  assert.equal(byGroom.matches[0].groom, '서예찬')
+  assert.equal(byGroom.matches[0].bride, '고서걽')
+  assert.equal(byGroom.matches[0].weddingDate, '2026-12-20')
+  const byBride = await (await lookup('고서걽', '010-5555-1212')).json()
+  assert.equal(byBride.statusPath, byGroom.statusPath)
+  const status = await (await fetch(base + '/api' + byGroom.statusPath.replace('/order/s/', '/orders/access/'))).json()
+  assert.equal(status.number, 'MD261208-48C2')
+  assert.equal(status.groom, '서예찬')
+  assert.notEqual(byGroom.statusPath, created.statusPath)
+
+  assert.equal((await lookup('다른이름', '010-5555-1212')).status, 404)
+  assert.equal((await lookup('서예찬', '010-0000-0000')).status, 404)
+  assert.equal((await lookup('서예찬', '010-5555-1212', { origin: 'https://evil.example' })).status, 403)
+})
+
 test('status changes notify the bot without personal data', async t => {
   const hooks = []
   const hook = createServer(async (req, res) => {

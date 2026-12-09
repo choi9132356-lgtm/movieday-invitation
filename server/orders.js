@@ -113,6 +113,12 @@ function normalizeOrdererName(value) {
   return String(value || '').trim().replace(/\s+/g, '').toLowerCase()
 }
 
+function lookupNameMatches(order, name) {
+  const orderer = normalizeOrdererName(order.orderer_name)
+  if (orderer) return orderer === name
+  return normalizeOrdererName(order.groom) === name || normalizeOrdererName(order.bride) === name
+}
+
 function phoneDigits(value) {
   return String(value || '').replace(/\D/g, '')
 }
@@ -957,8 +963,26 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
   }
 
   const lookupMiss = '주문자 이름과 휴대폰 번호가 일치하는 주문을 찾지 못했습니다.'
-  const ordersForLookup = db.prepare(`SELECT access_token, orderer_name, phone, groom, bride, wedding_date, created_at
+  const ordersForLookup = db.prepare(`SELECT id, access_token, orderer_name, phone, groom, bride, wedding_date, created_at
     FROM orders ORDER BY created_at DESC`)
+  const readAccessToken = db.prepare('SELECT access_token FROM orders WHERE id = ?')
+  const setAccessToken = db.prepare(`UPDATE orders SET access_token = ? WHERE id = ? AND (access_token IS NULL OR access_token = '')`)
+
+  function ensureAccessToken(order) {
+    if (/^[a-f0-9]{32}$/.test(order.access_token || '')) return order.access_token
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const token = randomBytes(16).toString('hex')
+      try {
+        if (setAccessToken.run(token, order.id).changes) return token
+      } catch (error) {
+        if (!/UNIQUE/i.test(error?.message || '')) throw error
+        continue
+      }
+      const current = readAccessToken.get(order.id)?.access_token
+      if (/^[a-f0-9]{32}$/.test(current || '')) return current
+    }
+    throw new OrderError(500, '진행 주소를 만들지 못했습니다. 다시 조회해 주세요.')
+  }
 
   async function lookupOrder(req, res) {
     if (!sameSite(req)) throw new OrderError(403, '주문 찾기 화면에서 조회해 주세요.')
@@ -971,12 +995,13 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     const digits = phoneDigits(typeof input?.phone === 'string' ? input.phone : '')
     const matches = name && digits.length >= 9
       ? ordersForLookup.all().filter(order =>
-        normalizeOrdererName(order.orderer_name) === name && phoneDigits(order.phone) === digits)
+        lookupNameMatches(order, name) && phoneDigits(order.phone) === digits)
       : []
     if (!matches.length) throw new OrderError(404, lookupMiss)
+    const withTokens = matches.map(order => ({ ...order, access_token: ensureAccessToken(order) }))
     json(res, 200, {
-      statusPath: '/order/s/' + matches[0].access_token,
-      matches: matches.map(order => ({
+      statusPath: '/order/s/' + withTokens[0].access_token,
+      matches: withTokens.map(order => ({
         statusPath: '/order/s/' + order.access_token,
         groom: order.groom,
         bride: order.bride,
