@@ -892,3 +892,23 @@ test('startup assigns green to existing invitations that have no design', async 
     db.close()
   }
 })
+
+test('the sample uses the specified published invitation and omits payment and orderer information', async t => {
+  const { base, directory } = await listen(t)
+  const db = new DatabaseSync(join(directory, 'invitations.sqlite'))
+  const id = 'f9e4b88d-69c0-494d-b825-a7090dbbe9d5'
+  assert.equal((await fetch(base + '/api/sample-invitation')).status, 404)
+  try {
+    db.prepare('INSERT INTO invitations VALUES (?, ?, ?, ?)').run(id, '{"groom":"draft"}', JSON.stringify({
+      id, groom: 'published', photos: [{ id: 'photo' }], design: 'green',
+      accounts: { groom: { number: '123' } }, email: 'orderer@example.com',
+    }), Date.now())
+    const sample = await fetch(base + '/api/sample-invitation')
+    assert.equal(sample.status, 200)
+    assert.deepEqual(await sample.json(), { id, groom: 'published', photos: [{ id: 'photo' }], design: 'green', accounts: null })
+    const original = await (await fetch(base + '/api/invitations/' + id)).json()
+    assert.equal(original.accounts.groom.number, '123')
+  } finally {
+    db.close()
+  }
+})

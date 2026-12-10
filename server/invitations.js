@@ -13,6 +13,7 @@ import { coupleEditRoutes } from './couple-edit.js'
 import { compileProfile } from '../src/order-shared.js'
 
 const idPattern = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
+const sampleInvitationId = 'f9e4b88d-69c0-494d-b825-a7090dbbe9d5'
 const draftPath = new RegExp(`^/api/admin/drafts/(${idPattern})$`)
 const keepsakePath = new RegExp(`^/api/admin/drafts/(${idPattern})/keepsake\\.zip$`)
 const invitationPagePath = new RegExp(`^/w/(${idPattern})/?$`)
@@ -292,6 +293,11 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
     if (renderInvitationPage && page && ['GET', 'HEAD'].includes(req.method)) {
       const id = page[1]
       return renderInvitationPage(req, res, id, JSON.parse(record.get(id)?.published ?? null))
+    }
+    if (req.method === 'GET' && path === '/api/sample-invitation') {
+      const data = JSON.parse(record.get(sampleInvitationId)?.published ?? null)
+      if (!data) return json(res, 404, null)
+      return json(res, 200, { ...publicInvitation(data), accounts: null })
     }
     const published = publicPath.exec(path)
     if (req.method === 'GET' && published) {

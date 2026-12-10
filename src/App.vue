@@ -39,7 +39,9 @@ const dayCount = computed(() => daysUntil(date, now.value))
 const countdown = computed(() => dayCount.value === 0 ? 'D-DAY' : dayCount.value > 0 ? 'D−' + dayCount.value : 'D+' + Math.abs(dayCount.value))
 const title = couple.groom + ' · ' + couple.bride + '의 결혼식'
 const inviteIsOnline = !props.preview && /^https?:$/.test(window.location.protocol)
-const shareUrl = invitationUrl(window.location.pathname, window.location.origin).href
+const sharedInvitation = invitationUrl(window.location.pathname, window.location.origin)
+if (props.invitationId === 'home' && props.design) sharedInvitation.searchParams.set('design', design.value)
+const shareUrl = sharedInvitation.href
 const videoFailed = ref(false)
 const videoPlayer = ref()
 const videoStarted = ref(false)
@@ -368,7 +370,7 @@ function navigateSection(event) {
           </div>
         </div>
       </div>
-      <p v-if="invitation.isSample" class="sample-note">확인용 미리보기입니다. 이름과 예식 정보는 예시입니다.</p>
+      <p v-if="invitation.isSample" class="sample-note">청첩장 디자인 미리보기입니다.</p>
       <p v-if="invitationId === 'home'" class="sample-note"><a href="/order">애니메이션 청첩장 신청하기</a> · <a href="/order/lookup">신청 내역 찾기</a></p>
     </footer>
   </main>

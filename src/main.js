@@ -30,8 +30,10 @@ if (path === '/admin') {
   location.replace('/order')
 } else if (path === '/sample') {
   const design = new URLSearchParams(location.search).get('design')
-  fetch('/api/home-accounts').then(response => response.ok ? response.json() : null)
-    .catch(() => null).then(homeAccounts => createApp(App, { invitationId: 'home', homeAccounts, design }).mount('#app'))
+  fetch('/api/sample-invitation').then(async response => {
+    if (!response.ok) return undefined
+    return { ...invitationFromDraft(await response.json(), file => '/api/media/' + file.id), isSample: true }
+  }).catch(() => undefined).then(details => createApp(App, { details, invitationId: 'home', design }).mount('#app'))
 } else if (location.protocol === 'file:') {
   createApp(App, { preview: true }).mount('#app')
 } else {
