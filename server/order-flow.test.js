@@ -189,6 +189,12 @@ test('an order can be placed, reviewed, and turned into a draft invitation', asy
   })
   assert.equal(crossSite.status, 403)
 
+  const invalidDesign = await fetch(base + '/api/orders', {
+    method: 'POST',
+    body: orderForm({ design: 'unavailable' }),
+  })
+  assert.equal(invalidDesign.status, 400)
+
   const created = await fetch(base + '/api/orders', { method: 'POST', body: orderForm() })
   const receipt = await created.json()
   assert.equal(created.status, 201)
@@ -263,6 +269,7 @@ test('an order can be placed, reviewed, and turned into a draft invitation', asy
 
   const drafts = await (await fetch(base + '/api/admin/drafts', { headers: auth })).json()
   const draft = drafts.find(item => item.id === draftResult.invitationId)
+  assert.equal(draft.design, 'green')
   assert.equal(draft.groom, '김민준')
   assert.equal(draft.bride, '이서연')
   assert.equal(draft.photos.length, 1)
@@ -772,7 +779,7 @@ test('the customer picks a draft and the site publishes the invitation', async t
     ORDER_WEBHOOK_URL: 'http://127.0.0.1:' + hook.address().port + '/hook',
     ORDER_WEBHOOK_SECRET: 'status-secret',
   })
-  const receipt = await (await fetch(base + '/api/orders', { method: 'POST', body: orderForm() })).json()
+  const receipt = await (await fetch(base + '/api/orders', { method: 'POST', body: orderForm({ design: 'ivory' }) })).json()
   const status = await (await fetch(base + receipt.statusPath.replace('/order/s/', '/api/orders/access/'))).json()
   assert.equal(status.status, 'awaiting_payment')
   assert.equal(status.bank.account, '000-0000-0000')
@@ -820,6 +827,7 @@ test('the customer picks a draft and the site publishes the invitation', async t
   const delivered = await (await fetch(base + '/api/admin/orders/' + order.id + '/deliver', { method: 'POST', headers: auth })).json()
   assert.equal(delivered.status, 'completed')
   const guest = await (await fetch(base + '/api/invitations/' + delivered.invitationId)).json()
+  assert.equal(guest.design, 'ivory')
   assert.equal(guest.groom, '김민준')
   assert.equal(guest.cover.name, 'cover.jpg')
   assert.equal(guest.video.name, 'film.mp4')
@@ -860,4 +868,27 @@ test('order info exposes the default inquiry channels', async (t) => {
   assert.equal(info.contacts.instagramUrl, 'https://ig.me/m/moviedaystudio')
   assert.equal(info.contacts.kakaoUrl, 'https://open.kakao.com/o/sIMtr0Ci')
   assert.equal(info.freeRevisions, 0)
+})
+
+test('startup assigns green to existing invitations that have no design', async t => {
+  const { directory } = await listen(t)
+  const db = new DatabaseSync(join(directory, 'invitations.sqlite'))
+  try {
+    const legacy = JSON.stringify({ groom: '김민준' })
+    const burgundy = JSON.stringify({ groom: '이서연', design: 'burgundy' })
+    const insert = db.prepare('INSERT INTO invitations VALUES (?, ?, ?, ?)')
+    insert.run('legacy', legacy, legacy, 100)
+    insert.run('custom', burgundy, null, 200)
+
+    invitationRoutes({ directory, password: 'test-pass' })
+
+    const read = db.prepare('SELECT draft, published, updated FROM invitations WHERE id = ?')
+    const backfilled = read.get('legacy')
+    assert.deepEqual(JSON.parse(backfilled.draft), { groom: '김민준', design: 'green' })
+    assert.equal(JSON.parse(backfilled.published).design, 'green')
+    assert.equal(backfilled.updated, 100)
+    assert.deepEqual({ ...read.get('custom') }, { draft: burgundy, published: null, updated: 200 })
+  } finally {
+    db.close()
+  }
 })

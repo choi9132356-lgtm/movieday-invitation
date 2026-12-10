@@ -1,4 +1,5 @@
 <script setup>
+import { invitationDesign } from '../invitation-designs.js'
 import { computed, onMounted, ref } from 'vue'
 import { accountSides } from '../accounts.js'
 import { generatedImageRoles, generatedVideoRoles, orderStatuses, roleLabels, statusLabel } from '../order-shared.js'
@@ -249,6 +250,7 @@ async function copyText(text) {
           <div><dt>주문자</dt><dd>{{ selected.ordererName || '—' }}</dd></div>
           <div><dt>휴대폰</dt><dd>{{ selected.phone }}</dd></div>
           <div><dt>이메일</dt><dd>{{ selected.email }}</dd></div>
+          <div><dt>청첩장 디자인</dt><dd>{{ invitationDesign(selected.payload.design).name }}</dd></div>
           <div><dt>예식장</dt><dd>{{ selected.payload.venue }} {{ selected.payload.hall }}</dd></div>
           <div><dt>주소</dt><dd>{{ selected.payload.address }}</dd></div>
           <div><dt>지하철</dt><dd>{{ selected.payload.subway || '—' }}</dd></div>

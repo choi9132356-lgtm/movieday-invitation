@@ -16,7 +16,7 @@ export function invitationFromDraft(draft, mediaUrl) {
     }
   }
   return {
-    couple: { groom, bride }, date, time,
+    couple: { groom, bride }, date, time, design: draft.design,
     venue: { name: venue, hall, address, subway: draft.subway, bus: draft.bus, parking: draft.parking, meal: draft.meal },
     greeting: greeting.split('\n').filter(line => line.trim()),
     photos: photos.map((file, index) => ({

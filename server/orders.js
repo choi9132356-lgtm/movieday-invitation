@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { validatedAccounts } from './guestbook.js'
 import { sendMail, canSendMail, logMailFailure, mailFailureFields } from './mail.js'
 import { backfillOrderSheet, recordOrderOnSheet } from './order-sheet.js'
+import { defaultInvitationDesign, isInvitationDesign } from '../src/invitation-designs.js'
 import { invitationUrl } from '../src/invitation-url.js'
 import { contactChannelsText, studioContacts } from '../src/contacts.js'
 import {
@@ -436,7 +437,9 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     }
     const form = await formFrom(req, orderBodyBytes)
     const input = JSON.parse(String(form.get('details') || ''))
-    const payload = {}
+    const design = input.design ?? defaultInvitationDesign
+    if (!isInvitationDesign(design)) throw new OrderError(400, '청첩장 디자인을 확인해 주세요.')
+    const payload = { design }
     for (const [field, limit] of Object.entries(textLimits)) {
       const missing = input[field] === undefined || input[field] === null
       const value = missing ? '' : input[field]
@@ -783,6 +786,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     const poster = oneFile(id, 'video-poster') || oneFile(id, 'mansion')
     const draft = {
       id: invitationId,
+      design: payload.design ?? defaultInvitationDesign,
       updatedAt: now,
       groom: payload.groom,
       bride: payload.bride,
@@ -1161,6 +1165,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     const poster = asset(id, 'video-poster', 'mansion')
     const draft = {
       id: invitationId,
+      design: payload.design ?? defaultInvitationDesign,
       updatedAt: now,
       groom: payload.groom,
       bride: payload.bride,

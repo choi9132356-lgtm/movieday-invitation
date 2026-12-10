@@ -5,6 +5,7 @@ import { compileProfile, consentVersion, defaultGreeting, emptyProfileForm, prod
 import { weddingTime } from '../wedding-date.js'
 import BusinessFooter from './BusinessFooter.vue'
 import ContactBlock from './ContactBlock.vue'
+import { invitationDesign, invitationDesigns } from '../invitation-designs.js'
 import './order.css'
 
 const people = [
@@ -12,6 +13,7 @@ const people = [
   { key: 'bride', label: '신부' },
 ]
 const form = reactive({
+  design: '',
   profiles: { groom: emptyProfileForm(), bride: emptyProfileForm() },
   date: '', time: '', venue: '', hall: '', address: '',
   subway: '', bus: '', parking: '', meal: '',
@@ -185,9 +187,9 @@ async function sendOrder() {
   sending.value = true
   try {
     const payload = new FormData()
-    const { terms, privacy, refund, accounts, date, time, venue, hall, address, subway, bus, parking, meal, greeting, ordererName, email, phone } = form
+    const { terms, privacy, refund, accounts, design, date, time, venue, hall, address, subway, bus, parking, meal, greeting, ordererName, email, phone } = form
     payload.set('details', JSON.stringify({
-      profiles, date, time, venue, hall, address, subway, bus, parking, meal, greeting, ordererName, email, phone, accounts,
+      design, profiles, date, time, venue, hall, address, subway, bus, parking, meal, greeting, ordererName, email, phone, accounts,
       consents: { terms, privacy, refund, version: consentVersion },
     }))
     const groups = [
@@ -248,7 +250,7 @@ async function sendOrder() {
       </template>
       <form v-else @submit.prevent="submit">
         <h1>애니메이션 청첩장 신청</h1>
-        <p class="order-lead">얼굴 사진으로 캐릭터를 만들고, 모바일 청첩장 링크를 제작합니다. 제작비는 {{ priceLabel }}이고, 계좌이체로 입금한 뒤에 시작합니다. <a href="/sample">샘플 청첩장</a>을 먼저 볼 수 있습니다.</p>
+        <p class="order-lead">얼굴 사진으로 캐릭터를 만들고, 모바일 청첩장 링크를 제작합니다. 제작비는 {{ priceLabel }}이고, 계좌이체로 입금한 뒤에 시작합니다.</p>
         <ol class="order-steps" aria-label="진행 순서">
           <li class="current">내용 입력</li>
           <li>내용 확인</li>
@@ -260,6 +262,21 @@ async function sendOrder() {
         <p class="order-beta">지금은 베타 테스트 기간이에요. 결제는 계좌이체로만 받을 수 있어요.</p>
         <p v-if="closed" class="order-error" role="status">오늘은 신청이 마감되었습니다. 내일 다시 신청해 주세요.</p>
         <p v-if="error" class="order-error" role="alert">{{ error }}</p>
+
+        <fieldset :disabled="sending || closed" aria-labelledby="design-section">
+          <h2 id="design-section" class="order-section-title">청첩장 디자인</h2>
+          <div class="order-designs">
+            <div v-for="design in invitationDesigns" :key="design.id" class="order-design" :style="{ '--design-color': design.color }">
+              <label>
+                <input v-model="form.design" type="radio" name="design" :value="design.id" required>
+                <span class="order-design-swatch" aria-hidden="true"></span>
+                <strong>{{ design.name }}</strong>
+                <span>{{ priceLabel }}</span>
+              </label>
+              <a :href="'/sample?design=' + design.id" target="_blank" rel="noopener" :aria-label="design.name + ' 미리보기 (새 창)'">미리보기</a>
+            </div>
+          </div>
+        </fieldset>
 
         <fieldset v-for="person in people" :key="person.key" :disabled="sending || closed" :aria-labelledby="person.key + '-section'">
           <h2 class="order-section-title" :id="person.key + '-section'">{{ person.label }} 프로필 카드</h2>
@@ -377,6 +394,7 @@ async function sendOrder() {
         <dl>
           <dt>신랑</dt><dd>{{ form.profiles.groom.name }}</dd>
           <dt>신부</dt><dd>{{ form.profiles.bride.name }}</dd>
+          <dt>청첩장 디자인</dt><dd>{{ invitationDesign(form.design).name }}</dd>
           <dt>예식 일시</dt><dd>{{ reviewWhen }}</dd>
           <dt>예식장</dt><dd>{{ form.venue }}</dd>
           <dt>홀 · 층</dt><dd>{{ form.hall || '입력 없음' }}</dd>

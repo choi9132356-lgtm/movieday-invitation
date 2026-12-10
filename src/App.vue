@@ -3,18 +3,20 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import QRCode from 'qrcode'
 import Guestbook from './Guestbook.vue'
 import CoupleEdit from './CoupleEdit.vue'
+import { invitationDesign } from './invitation-designs.js'
 import { invitationFromDraft } from './invitations.js'
 import { invitationUrl } from './invitation-url.js'
 import { accountList } from './accounts.js'
 import defaultInvitation from './data/invitation.json'
 import { calendarDays, daysUntil, weddingTime } from './wedding-date.js'
 
-const props = defineProps({ details: Object, preview: Boolean, invitationId: String, homeAccounts: Object })
+const props = defineProps({ details: Object, preview: Boolean, invitationId: String, homeAccounts: Object, design: String })
 const invitation = props.details ?? {
   ...defaultInvitation,
   ...JSON.parse(import.meta.env.VITE_INVITATION_DETAILS || '{}'),
 }
 const page = ref(invitation)
+const design = computed(() => invitationDesign(props.design ?? page.value.design).id)
 const manageKey = new URLSearchParams(location.hash.slice(1)).get('manage') || ''
 const { couple, date, time, video } = invitation
 const greeting = computed(() => page.value.greeting)
@@ -209,7 +211,7 @@ function navigateSection(event) {
 </script>
 
 <template>
-  <header class="site-header" @click="navigateSection">
+  <header class="site-header" :data-design="design" @click="navigateSection">
     <a class="wordmark" href="#cover" :aria-label="couple.groom + ' · ' + couple.bride + ' 청첩장 첫 화면'">
       <span>{{ couple.groom }} ♥ {{ couple.bride }}</span>
     </a>
@@ -218,7 +220,7 @@ function navigateSection(event) {
     </nav>
   </header>
 
-  <main class="page">
+  <main class="page" :data-design="design">
     <section id="cover" class="cover" aria-labelledby="names">
       <img class="storybook-cover" :src="coverFailed ? weddingArtwork : coverImage" :alt="title + ' 표지'" width="1122" height="1402" fetchpriority="high" @error.once="coverFailed = true">
       <div class="cover-text">

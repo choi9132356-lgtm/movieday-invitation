@@ -29,8 +29,9 @@ if (path === '/admin') {
 } else if (path === '/') {
   location.replace('/order')
 } else if (path === '/sample') {
+  const design = new URLSearchParams(location.search).get('design')
   fetch('/api/home-accounts').then(response => response.ok ? response.json() : null)
-    .catch(() => null).then(homeAccounts => createApp(App, { invitationId: 'home', homeAccounts }).mount('#app'))
+    .catch(() => null).then(homeAccounts => createApp(App, { invitationId: 'home', homeAccounts, design }).mount('#app'))
 } else if (location.protocol === 'file:') {
   createApp(App, { preview: true }).mount('#app')
 } else {

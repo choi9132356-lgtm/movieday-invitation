@@ -1,3 +1,4 @@
+import { defaultInvitationDesign, invitationDesign } from '../src/invitation-designs.js'
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -46,6 +47,14 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
     CREATE INDEX IF NOT EXISTS media_owner ON media(owner);
     CREATE TABLE IF NOT EXISTS deleted_invitations (id TEXT PRIMARY KEY);
   `)
+  db.prepare(`UPDATE invitations SET
+    draft = CASE WHEN json_type(draft, '$.design') IS NULL OR json_type(draft, '$.design') = 'null'
+      THEN json_set(draft, '$.design', ?) ELSE draft END,
+    published = CASE WHEN published IS NOT NULL AND (json_type(published, '$.design') IS NULL OR json_type(published, '$.design') = 'null')
+      THEN json_set(published, '$.design', ?) ELSE published END
+    WHERE json_type(draft, '$.design') IS NULL OR json_type(draft, '$.design') = 'null'
+      OR (published IS NOT NULL AND (json_type(published, '$.design') IS NULL OR json_type(published, '$.design') = 'null'))
+  `).run(defaultInvitationDesign, defaultInvitationDesign)
   const secret = password && hash(`admin:${password}`)
   const record = db.prepare('SELECT draft, published FROM invitations WHERE id = ?')
   const guestbook = guestbookRoutes(db, record, idPattern, json)
@@ -111,7 +120,9 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
       headers: { 'Content-Type': req.headers['content-type'] || '' },
     }).formData()
     const input = JSON.parse(form.get('details'))
-    const draft = { id, updatedAt: Date.now() }
+    const previous = record.get(id)
+    const design = input.design ?? (previous ? JSON.parse(previous.draft).design : undefined)
+    const draft = { id, design: invitationDesign(design).id, updatedAt: Date.now() }
     for (const [field, limit] of Object.entries(fields)) {
       const value = ['subway', 'bus', 'parking', 'meal'].includes(field) ? input[field] ?? '' : input[field]
       if (typeof value !== 'string' || value.length > limit) {
