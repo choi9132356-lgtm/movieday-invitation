@@ -221,6 +221,7 @@ async function sendOrder() {
 <template>
   <div class="order-page">
     <div class="order-wrap">
+      <p class="order-sample-top"><a href="/sample" target="_blank" rel="noopener">샘플보기</a></p>
       <header>
         <a href="/order">무비데이</a>
         <a href="/order/lookup">주문 찾기</a>
@@ -285,7 +286,7 @@ async function sendOrder() {
             <label>{{ person.label }} 이름 <span class="order-counter">{{ chars(form.profiles[person.key].name) }}/{{ profileLimits.name }}</span><input v-model.trim="form.profiles[person.key].name" required maxlength="10" :data-field="person.key + '-name'" :autocomplete="person.key === 'groom' ? 'name' : 'off'"></label>
             <label>직업 <span class="order-counter">{{ chars(form.profiles[person.key].job) }}/{{ profileLimits.job }}</span><input v-model.trim="form.profiles[person.key].job" required maxlength="15" :data-field="person.key + '-job'"></label>
             <label v-for="index in 3" :key="index">
-              <span class="order-field-name">취미 {{ index }} <span v-if="index > 1" class="order-note">선택</span><span class="order-counter">{{ chars(form.profiles[person.key].hobbies[index - 1]) }}/{{ profileLimits.hobby }}</span></span>
+              <span class="order-field-name">취미 {{ index }}<template v-if="index > 1"> (선택)</template><span class="order-counter">{{ chars(form.profiles[person.key].hobbies[index - 1]) }}/{{ profileLimits.hobby }}</span></span>
               <input v-model.trim="form.profiles[person.key].hobbies[index - 1]" :required="index === 1" maxlength="12" :data-field="index === 1 ? person.key + '-hobby' : undefined">
             </label>
             <label>성격·특징
@@ -303,38 +304,38 @@ async function sendOrder() {
             <label>예식 날짜<input v-model="form.date" data-field="date" type="date" required min="1900-01-01" max="9999-12-31"></label>
             <label>예식 시간 (한국 시간)<input v-model="form.time" data-field="time" type="time" required></label>
             <label>예식장<input v-model.trim="form.venue" data-field="venue" required maxlength="100" placeholder="예: 무비데이 웨딩홀"></label>
-            <label>홀 · 층<input v-model.trim="form.hall" maxlength="100" placeholder="예: 1층 그랜드홀"></label>
+            <label>홀 · 층 (선택)<input v-model.trim="form.hall" maxlength="100" placeholder="예: 1층 그랜드홀"></label>
             <p class="order-note">예식장 이름과 홀·층은 영상 자막과 내레이션에 입력한 그대로 들어갑니다. 비어 있으면 그 칸은 빠집니다.</p>
             <label>주소<input v-model.trim="form.address" data-field="address" required maxlength="200" autocomplete="street-address"></label>
           </div>
         </fieldset>
 
         <fieldset :disabled="sending || closed" aria-labelledby="directions-section">
-          <h2 class="order-section-title" id="directions-section">오시는 길 · 안내 <span class="order-note">선택</span></h2>
+          <h2 class="order-section-title" id="directions-section">오시는 길 · 안내 (선택)</h2>
           <div class="order-grid">
-            <label>지하철<textarea v-model.trim="form.subway" rows="2" maxlength="300"></textarea></label>
-            <label>버스<textarea v-model.trim="form.bus" rows="2" maxlength="300"></textarea></label>
-            <label>주차<textarea v-model.trim="form.parking" rows="2" maxlength="500"></textarea></label>
-            <label>식사<textarea v-model.trim="form.meal" rows="2" maxlength="500"></textarea></label>
+            <label>지하철 (선택)<textarea v-model.trim="form.subway" rows="2" maxlength="300"></textarea></label>
+            <label>버스 (선택)<textarea v-model.trim="form.bus" rows="2" maxlength="300"></textarea></label>
+            <label>주차 (선택)<textarea v-model.trim="form.parking" rows="2" maxlength="500"></textarea></label>
+            <label>식사 (선택)<textarea v-model.trim="form.meal" rows="2" maxlength="500"></textarea></label>
           </div>
         </fieldset>
 
         <fieldset :disabled="sending || closed" aria-labelledby="greeting-section">
-          <h2 class="order-section-title" id="greeting-section">초대 문구 <span class="order-note">선택</span></h2>
+          <h2 class="order-section-title" id="greeting-section">초대 문구 (선택)</h2>
           <label>비워 두면 아래 기본 문구를 사용합니다
             <textarea v-model.trim="form.greeting" rows="5" maxlength="1000" :placeholder="defaultGreeting"></textarea>
           </label>
         </fieldset>
 
         <fieldset :disabled="sending || closed" aria-labelledby="accounts-section">
-          <h2 class="order-section-title" id="accounts-section">마음 전하실 계좌 <span class="order-note">선택, 최대 4곳</span></h2>
+          <h2 class="order-section-title" id="accounts-section">마음 전하실 계좌 (선택, 최대 4곳)</h2>
           <div class="order-grid">
             <fieldset v-for="{ key, label } in accountSides" :key="key" class="order-account">
               <h3 class="order-section-title">{{ label }}</h3>
               <div class="order-grid">
-                <label>은행<input v-model.trim="form.accounts[key].bank" maxlength="40"></label>
-                <label>예금주<input v-model.trim="form.accounts[key].holder" maxlength="40"></label>
-                <label>계좌번호<input v-model.trim="form.accounts[key].number" maxlength="60" inputmode="numeric" autocomplete="off"></label>
+                <label>은행 (선택)<input v-model.trim="form.accounts[key].bank" maxlength="40"></label>
+                <label>예금주 (선택)<input v-model.trim="form.accounts[key].holder" maxlength="40"></label>
+                <label>계좌번호 (선택)<input v-model.trim="form.accounts[key].number" maxlength="60" inputmode="numeric" autocomplete="off"></label>
               </div>
             </fieldset>
           </div>
@@ -343,13 +344,14 @@ async function sendOrder() {
         <fieldset :disabled="sending || closed" aria-labelledby="photos-section">
           <h2 class="order-section-title" id="photos-section">사진</h2>
           <div class="order-grid">
-            <label>신랑 얼굴 사진 (1~4장)
+            <p class="order-note">신랑·신부가 함께 나온 사진을 올려도 돼요.</p>
+            <label>신랑 얼굴 사진 (1장)
               <input data-field="groom-photo" type="file" accept="image/jpeg,image/png,image/webp" multiple required @change="onGroomFaces">
             </label>
             <div v-if="groomFaces.length" class="order-files">
               <img v-for="item in groomFaces" :key="item.url" :src="item.url" :alt="item.name">
             </div>
-            <label>신부 얼굴 사진 (1~4장)
+            <label>신부 얼굴 사진 (1장)
               <input data-field="bride-photo" type="file" accept="image/jpeg,image/png,image/webp" multiple required @change="onBrideFaces">
             </label>
             <div v-if="brideFaces.length" class="order-files">
