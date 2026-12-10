@@ -99,7 +99,10 @@ async function choose() {
     <div class="order-wrap">
       <header>
         <a href="/order">무비데이</a>
-        <a href="/order/lookup">주문 찾기</a>
+        <nav class="order-nav">
+          <a href="/sample">샘플보기</a>
+          <a href="/order/lookup">주문 찾기</a>
+        </nav>
       </header>
       <p v-if="error" class="order-error" role="alert">{{ error }}</p>
       <template v-if="order">
