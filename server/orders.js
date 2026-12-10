@@ -484,12 +484,11 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       acceptedAt: now,
       userAgent: String(req.headers['user-agent'] || '').slice(0, 300),
     }
-    const couplePhoto = await collectImages(form.getAll('couplePhoto'), 1, '신랑·신부 함께 나온 사진')
     const groomFaces = await collectImages(form.getAll('groomFaces'), facePhotoLimit, '신랑 얼굴 사진')
     const brideFaces = await collectImages(form.getAll('brideFaces'), facePhotoLimit, '신부 얼굴 사진')
     const gallery = await collectImages(form.getAll('gallery'), galleryPhotoLimit, '갤러리 사진')
-    if (couplePhoto.length !== 1) {
-      throw new OrderError(400, '신랑·신부 함께 나온 사진을 1장 올려 주세요.')
+    if (!groomFaces.length || !brideFaces.length) {
+      throw new OrderError(400, '신랑과 신부 얼굴 사진을 각각 1장 이상 올려 주세요.')
     }
     const amount = orderPriceKrw()
     const id = randomUUID()
@@ -509,7 +508,6 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       if (!number) throw new OrderError(500, '주문번호를 만들지 못했습니다. 다시 신청해 주세요.')
       insertOrder.run(id, number, JSON.stringify(payload), JSON.stringify(consentRecord), amount,
         payload.email, payload.phone, payload.ordererName, payload.groom, payload.bride, payload.date, now, now, accessToken)
-      storeFiles(id, 'couple-photo', couplePhoto, now)
       storeFiles(id, 'groom-face', groomFaces, now)
       storeFiles(id, 'bride-face', brideFaces, now)
       storeFiles(id, 'gallery', gallery, now)
@@ -735,7 +733,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     try {
       snapshot.exec('BEGIN')
       const rows = snapshot.prepare(`SELECT role, name, type, length(contents) AS size, position FROM order_files
-        WHERE order_id = ? AND role IN ('couple-photo', 'groom-face', 'bride-face', 'gallery') ORDER BY role, position`).all(id)
+        WHERE order_id = ? AND role IN ('groom-face', 'bride-face', 'gallery') ORDER BY role, position`).all(id)
       if (!rows.length) return json(res, 404, { error: '고객이 올린 사진이 없거나 보관 기간이 지나 삭제되었습니다.' })
       const read = snapshot.prepare(`SELECT substr(contents, ?, ?) AS bytes FROM order_files
         WHERE order_id = ? AND role = ? AND position = ?`)

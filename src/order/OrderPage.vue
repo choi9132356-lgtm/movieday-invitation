@@ -22,7 +22,6 @@ const form = reactive({
   terms: false, privacy: false, refund: false,
 })
 const info = ref(null)
-const couplePhoto = ref([])
 const groomFaces = ref([])
 const brideFaces = ref([])
 const gallery = ref([])
@@ -57,7 +56,6 @@ function remember(list, files, limit) {
     return { file, url, name: file.name }
   })
 }
-function onCouplePhoto(event) { remember(couplePhoto, event.target.files, 1) }
 function onGroomFaces(event) { remember(groomFaces, event.target.files, 4) }
 function onBrideFaces(event) { remember(brideFaces, event.target.files, 4) }
 function onGallery(event) { remember(gallery, event.target.files, 20) }
@@ -157,8 +155,8 @@ async function submit() {
     await showError(cause.message, profileField(cause.message))
     return
   }
-  if (!couplePhoto.value.length) {
-    await showError('신랑·신부 함께 나온 사진을 1장 올려 주세요.', 'couple-photo')
+  if (!groomFaces.value.length || !brideFaces.value.length) {
+    await showError('신랑과 신부 얼굴 사진을 각각 1장 이상 올려 주세요.', groomFaces.value.length ? 'bride-photo' : 'groom-photo')
     return
   }
   if (!form.terms || !form.privacy || !form.refund) {
@@ -195,7 +193,6 @@ async function sendOrder() {
       consents: { terms, privacy, refund, version: consentVersion },
     }))
     const groups = [
-      [couplePhoto.value, 'couplePhoto', 2048],
       [groomFaces.value, 'groomFaces', 2048],
       [brideFaces.value, 'brideFaces', 2048],
       [gallery.value, 'gallery', 1600],
@@ -347,21 +344,15 @@ async function sendOrder() {
         <fieldset :disabled="sending || closed" aria-labelledby="photos-section">
           <h2 class="order-section-title" id="photos-section">사진</h2>
           <div class="order-grid">
-            <label>신랑·신부 함께 나온 사진
-              <input data-field="couple-photo" type="file" accept="image/jpeg,image/png,image/webp" required @change="onCouplePhoto">
-            </label>
-            <div v-if="couplePhoto.length" class="order-files">
-              <img :src="couplePhoto[0].url" :alt="couplePhoto[0].name">
-            </div>
-            <p class="order-note">얼굴이 잘 보이는 각자 사진이 있으면 더 정확하게 만들 수 있어요.</p>
-            <label>신랑 얼굴 사진 (선택)
-              <input data-field="groom-photo" type="file" accept="image/jpeg,image/png,image/webp" multiple @change="onGroomFaces">
+            <p class="order-note">신랑·신부가 함께 나온 사진을 올려도 돼요.</p>
+            <label>신랑 얼굴 사진 (1장)
+              <input data-field="groom-photo" type="file" accept="image/jpeg,image/png,image/webp" multiple required @change="onGroomFaces">
             </label>
             <div v-if="groomFaces.length" class="order-files">
               <img v-for="item in groomFaces" :key="item.url" :src="item.url" :alt="item.name">
             </div>
-            <label>신부 얼굴 사진 (선택)
-              <input data-field="bride-photo" type="file" accept="image/jpeg,image/png,image/webp" multiple @change="onBrideFaces">
+            <label>신부 얼굴 사진 (1장)
+              <input data-field="bride-photo" type="file" accept="image/jpeg,image/png,image/webp" multiple required @change="onBrideFaces">
             </label>
             <div v-if="brideFaces.length" class="order-files">
               <img v-for="item in brideFaces" :key="item.url" :src="item.url" :alt="item.name">

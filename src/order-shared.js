@@ -125,7 +125,7 @@ export const pageRetentionMonths = 6
 export const freeRevisions = 0
 export const fileRetentionMs = fileRetentionDays * 24 * 60 * 60 * 1000
 
-export const customerRoles = ['couple-photo', 'groom-face', 'bride-face', 'gallery']
+export const customerRoles = ['groom-face', 'bride-face', 'gallery']
 
 export const generatedImageRoles = [
   'cover', 'main', 'mansion', 'groom-card', 'bride-card', 'ending', 'map-pin',
@@ -135,7 +135,6 @@ export const generatedImageRoles = [
 export const generatedVideoRoles = ['groom-video', 'bride-video', 'invitation-video', 'assembled-video']
 
 export const roleLabels = {
-  'couple-photo': '신랑·신부 함께 나온 사진',
   'groom-face': '신랑 얼굴 사진',
   'bride-face': '신부 얼굴 사진',
   gallery: '갤러리 사진',

@@ -108,7 +108,7 @@ curl -u "admin:$ADMIN_PASSWORD" \
   "https://invite.movieday.co.kr/api/admin/orders/$ORDER_ID/deliver"
 ```
 
-주문 JSON의 `profiles.groom` / `profiles.bride`는 `name`, `job`, `hobbies`, `traits`입니다. 함께 나온 사진 role은 `couple-photo`입니다. 얼굴 사진 role은 `groom-face`, `bride-face`이며 없을 수 있습니다. 갤러리는 `gallery`입니다. 예전 주문에는 `couple-photo`가 없습니다. 웹훅 본문에는 사진을 넣지 않습니다.
+주문 JSON의 `profiles.groom` / `profiles.bride`는 `name`, `job`, `hobbies`, `traits`입니다. 얼굴 사진 role은 `groom-face`, `bride-face`입니다. 갤러리는 `gallery`입니다.
 
 최종 파일 role:
 
