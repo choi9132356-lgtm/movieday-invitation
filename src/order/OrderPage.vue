@@ -221,10 +221,12 @@ async function sendOrder() {
 <template>
   <div class="order-page">
     <div class="order-wrap">
-      <p class="order-sample-top"><a href="/sample" target="_blank" rel="noopener">샘플보기</a></p>
       <header>
         <a href="/order">무비데이</a>
-        <a href="/order/lookup">주문 찾기</a>
+        <nav class="order-nav">
+          <a href="/sample">샘플보기</a>
+          <a href="/order/lookup">주문 찾기</a>
+        </nav>
       </header>
       <template v-if="result">
         <h1>신청이 접수되었습니다</h1>
