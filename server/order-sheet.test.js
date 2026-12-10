@@ -40,6 +40,7 @@ function orderDetails(extra = {}) {
 function orderForm() {
   const form = new FormData()
   form.set('details', JSON.stringify(orderDetails()))
+  form.append('couplePhoto', new File([jpeg], 'couple.jpg', { type: 'image/jpeg' }))
   form.append('groomFaces', new File([jpeg], 'groom.jpg', { type: 'image/jpeg' }))
   form.append('brideFaces', new File([jpeg], 'bride.jpg', { type: 'image/jpeg' }))
   return form

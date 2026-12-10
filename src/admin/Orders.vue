@@ -54,6 +54,11 @@ function filesOf(order, roles) {
   return order.files.filter(file => roles.includes(file.role))
 }
 
+function customerPhotos(order) {
+  const roles = ['couple-photo', 'groom-face', 'bride-face', 'gallery']
+  return filesOf(order, roles).slice().sort((a, b) => roles.indexOf(a.role) - roles.indexOf(b.role) || a.position - b.position)
+}
+
 async function changeStatus() {
   if (!selected.value || busy.value) return
   busy.value = true
@@ -288,7 +293,7 @@ async function copyText(text) {
         <h2>고객 사진</h2>
         <p><a :href="'/api/admin/orders/' + selected.id + '/photos.zip'">고객 사진 ZIP 받기</a></p>
         <div class="order-photos">
-          <figure v-for="file in filesOf(selected, ['groom-face', 'bride-face', 'gallery'])" :key="file.id">
+          <figure v-for="file in customerPhotos(selected)" :key="file.id">
             <img :src="'/api/admin/orders/' + selected.id + '/files/' + file.id" :alt="file.roleLabel">
             <figcaption>{{ file.roleLabel }}</figcaption>
             <a :href="'/api/admin/orders/' + selected.id + '/files/' + file.id + '?download=1'">다운로드</a>

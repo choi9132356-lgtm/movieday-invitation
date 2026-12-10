@@ -52,6 +52,7 @@ function orderDetails(extra = {}) {
 function orderForm(extra) {
   const form = new FormData()
   form.set('details', JSON.stringify(orderDetails(extra)))
+  form.append('couplePhoto', new File([jpeg], 'couple.jpg', { type: 'image/jpeg' }))
   form.append('groomFaces', new File([jpeg], 'groom.jpg', { type: 'image/jpeg' }))
   form.append('brideFaces', new File([jpeg], 'bride.jpg', { type: 'image/jpeg' }))
   form.append('gallery', new File([jpeg], 'hall.jpg', { type: 'image/jpeg' }))
@@ -170,16 +171,17 @@ test('an order can be placed, reviewed, and turned into a draft invitation', asy
   })
   assert.equal(missingConsent.status, 400)
 
-  const missingFace = new FormData()
-  missingFace.set('details', JSON.stringify(orderDetails()))
-  missingFace.append('groomFaces', new File([jpeg], 'groom.jpg', { type: 'image/jpeg' }))
-  const noBride = await fetch(base + '/api/orders', { method: 'POST', body: missingFace })
-  assert.equal(noBride.status, 400)
+  const missingCouple = new FormData()
+  missingCouple.set('details', JSON.stringify(orderDetails()))
+  missingCouple.append('groomFaces', new File([jpeg], 'groom.jpg', { type: 'image/jpeg' }))
+  missingCouple.append('brideFaces', new File([jpeg], 'bride.jpg', { type: 'image/jpeg' }))
+  const noCouple = await fetch(base + '/api/orders', { method: 'POST', body: missingCouple })
+  assert.equal(noCouple.status, 400)
 
   const notImage = new FormData()
   notImage.set('details', JSON.stringify(orderDetails()))
+  notImage.append('couplePhoto', new File([jpeg], 'couple.jpg', { type: 'image/jpeg' }))
   notImage.append('groomFaces', new File(['hello'], 'notes.txt', { type: 'text/plain' }))
-  notImage.append('brideFaces', new File([jpeg], 'bride.jpg', { type: 'image/jpeg' }))
   assert.equal((await fetch(base + '/api/orders', { method: 'POST', body: notImage })).status, 400)
 
   const crossSite = await fetch(base + '/api/orders', {
@@ -229,6 +231,8 @@ test('an order can be placed, reviewed, and turned into a draft invitation', asy
   assert.equal(order.profiles.bride.job, '디자이너')
   assert.deepEqual(order.profiles.bride.traits, ['조용하지만 웃음이 많아요.', '약속을 잘 지켜요.'])
   assert.equal(order.payload.accounts.groom.number, '000-0000-0001')
+  const couple = order.files.find(file => file.role === 'couple-photo')
+  assert.equal(couple.roleLabel, '신랑·신부 함께 나온 사진')
   const face = order.files.find(file => file.role === 'groom-face')
   const gallery = order.files.find(file => file.role === 'gallery')
   const downloaded = await fetch(base + '/api/admin/orders/' + order.id + '/files/' + face.id, { headers: auth })
@@ -236,6 +240,15 @@ test('an order can be placed, reviewed, and turned into a draft invitation', asy
   const zip = await fetch(base + '/api/admin/orders/' + order.id + '/photos.zip', { headers: auth })
   assert.equal(zip.headers.get('content-type'), 'application/zip')
   assert.equal(Buffer.from(await zip.arrayBuffer()).subarray(0, 2).toString(), 'PK')
+
+  const facesOptional = new FormData()
+  facesOptional.set('details', JSON.stringify(orderDetails({ email: 'couple-only@example.com' })))
+  facesOptional.append('couplePhoto', new File([jpeg], 'together.jpg', { type: 'image/jpeg' }))
+  const withoutFaces = await (await fetch(base + '/api/orders', { method: 'POST', body: facesOptional })).json()
+  const coupleOnly = (await (await fetch(base + '/api/admin/orders', { headers: auth })).json()).orders.find(item => item.number === withoutFaces.number)
+  assert.equal(coupleOnly.files.some(file => file.role === 'couple-photo'), true)
+  assert.equal(coupleOnly.files.some(file => file.role === 'groom-face' || file.role === 'bride-face'), false)
+  assert.equal((await fetch(base + '/api/admin/orders/' + coupleOnly.id + '/photos.zip', { headers: auth })).status, 200)
 
   const upload = new FormData()
   upload.set('role', 'main')
@@ -510,13 +523,17 @@ test('a customer can find orders by orderer name and phone', async t => {
 })
 
 test('an order saved before orderer names existed can be found by the couple name', async t => {
-  const { base, directory } = await listen(t, { ORDER_LOOKUP_PER_HOUR: '20' })
+  const { base, directory, auth } = await listen(t, { ORDER_LOOKUP_PER_HOUR: '20' })
   const now = Date.now()
+  const legacyId = '11111111-1111-4111-8111-111111111111'
   const legacy = new DatabaseSync(join(directory, 'invitations.sqlite'))
   legacy.prepare(`INSERT INTO orders (
     id, number, status, payload, consents, amount, email, phone, groom, bride, wedding_date, created_at, updated_at
   ) VALUES (?, 'MD261208-48C2', 'awaiting_payment', '{}', '{}', 10000, 'old@example.com', '010-5555-1212', '서예찬', '고서걽', '2026-12-20', ?, ?)`).run(
-    '11111111-1111-4111-8111-111111111111', now - 1000, now - 1000,
+    legacyId, now - 1000, now - 1000,
+  )
+  legacy.prepare('INSERT INTO order_files VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+    '22222222-2222-4222-8222-222222222222', legacyId, 'groom-face', 'groom.jpg', 'image/jpeg', jpeg, 0, now - 1000,
   )
   legacy.close()
 
@@ -546,6 +563,10 @@ test('an order saved before orderer names existed can be found by the couple nam
   assert.equal(status.number, 'MD261208-48C2')
   assert.equal(status.groom, '서예찬')
   assert.notEqual(byGroom.statusPath, created.statusPath)
+  const oldOrder = (await (await fetch(base + '/api/admin/orders', { headers: auth })).json()).orders.find(item => item.number === 'MD261208-48C2')
+  assert.equal(oldOrder.files.some(file => file.role === 'couple-photo'), false)
+  assert.equal(oldOrder.files.some(file => file.role === 'groom-face'), true)
+  assert.equal((await fetch(base + '/api/admin/orders/' + oldOrder.id + '/photos.zip', { headers: auth })).status, 200)
 
   assert.equal((await lookup('다른이름', '010-5555-1212')).status, 404)
   assert.equal((await lookup('서예찬', '010-0000-0000')).status, 404)
