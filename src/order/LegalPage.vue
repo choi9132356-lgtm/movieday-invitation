@@ -17,7 +17,6 @@ onMounted(() => { document.title = doc.value.title + ' | 무비데이' })
         <a href="/order">청첩장 신청</a>
         <a href="/order">홈</a>
       </header>
-      <p class="draft-banner">{{ legalDraftNote }}</p>
       <h1>{{ doc.title }}</h1>
       <p class="order-note">최종 수정일 {{ doc.updated }}.</p>
       <section v-for="section in doc.sections" :key="section.heading" class="legal-section">
