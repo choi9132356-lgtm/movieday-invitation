@@ -22,6 +22,26 @@ const form = reactive({
   accounts: emptyAccounts(),
   terms: false, privacy: false, refund: false,
 })
+const orderForm = ref(null)
+const allOpen = ref(false)
+
+function updateSections() {
+  allOpen.value = !orderForm.value?.querySelector('.order-section:not([open])')
+}
+
+function toggleSections() {
+  const expand = !allOpen.value
+  for (const section of orderForm.value.querySelectorAll('.order-section')) section.open = expand
+  updateSections()
+}
+
+function revealField(target) {
+  const section = target.closest('.order-section')
+  if (section) section.open = true
+  target.scrollIntoView({ block: 'center' })
+  target.focus({ preventScroll: true })
+}
+
 const info = ref(null)
 const groomFaces = ref([])
 const brideFaces = ref([])
@@ -99,11 +119,10 @@ async function showError(message, field) {
   error.value = message
   document.querySelectorAll('.order-invalid').forEach(node => node.classList.remove('order-invalid'))
   await nextTick()
-  submitError.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   const target = field && document.querySelector('[data-field="' + field + '"]')
-  if (!target) return
+  if (!target) return submitError.value?.scrollIntoView({ block: 'center' })
   target.classList.add('order-invalid')
-  target.focus?.({ preventScroll: true })
+  revealField(target)
 }
 
 async function prepareImage(file, maxEdge) {
@@ -138,9 +157,16 @@ async function submit() {
     await showError('오늘은 신청이 마감되었습니다. 내일 다시 신청해 주세요.')
     return
   }
+  // Reveal the first invalid control before the browser tries to focus it.
+  const invalid = orderForm.value.querySelector('input:invalid, textarea:invalid, select:invalid')
+  if (invalid) {
+    revealField(invalid)
+    invalid.reportValidity()
+    return
+  }
   const missingField = [
     ['date', form.date], ['time', form.time], ['venue', form.venue],
-    ['address', form.address], ['ordererName', form.ordererName], ['phone', form.phone], ['email', form.email],
+    ['address', form.address], ['orderer-name', form.ordererName], ['phone', form.phone], ['email', form.email],
   ].find(([, value]) => !value)?.[0]
   if (missingField) {
     await showError('예식 일시, 예식장, 주소, 주문자 이름, 휴대폰 번호, 이메일을 입력해 주세요.', missingField)
@@ -256,7 +282,7 @@ async function sendOrder() {
           <p class="order-note">이 주소를 북마크해 두세요. 나중에 주문자 이름과 휴대폰 번호로도 <a href="/order/lookup">다시 찾을 수</a> 있습니다. 메일 발송이 설정된 경우 주문번호, 입금 계좌, 이 주소가 이메일로도 갑니다.</p>
         </section>
       </template>
-      <form v-else @submit.prevent="submit">
+      <form v-else ref="orderForm" novalidate @submit.prevent="submit">
         <h1>애니메이션 청첩장 신청</h1>
         <p class="order-lead">얼굴 사진으로 캐릭터를 만들고, 모바일 청첩장 링크를 제작합니다. 세 가지 상품 모두 {{ priceLabel }}이며 회원가입 없이 주문할 수 있습니다.</p>
         <ol class="order-steps" aria-label="진행 순서">
@@ -270,19 +296,24 @@ async function sendOrder() {
         <p v-if="closed" class="order-error" role="status">오늘은 신청이 마감되었습니다. 내일 다시 신청해 주세요.</p>
         <p v-if="error" class="order-error" role="alert">{{ error }}</p>
 
+        <div class="section-tools">
+          <button type="button" @click="toggleSections">{{ allOpen ? '전체 접기' : '전체 펼치기' }}</button>
+        </div>
         <fieldset :disabled="sending || closed" aria-labelledby="design-section">
-          <h2 id="design-section" class="order-section-title">모바일 청첩장 상품 선택</h2>
-          <div class="order-designs">
-            <div v-for="design in invitationDesigns" :key="design.id" class="order-design" :style="{ '--design-color': design.color }">
-              <label>
-                <input v-model="form.design" type="radio" name="design" :value="design.id" required>
-                <span class="order-design-swatch" aria-hidden="true"></span>
-                <strong>{{ design.name }}</strong>
-                <span>{{ priceLabel }}</span>
-              </label>
-              <a :href="'/sample?design=' + design.id" target="_blank" rel="noopener" :aria-label="design.name + ' 미리보기 (새 창)'">미리보기</a>
+          <details class="order-section" open @toggle="updateSections">
+            <summary id="design-section" class="order-section-title">모바일 청첩장 상품 선택</summary>
+            <div class="order-designs">
+              <div v-for="design in invitationDesigns" :key="design.id" class="order-design" :style="{ '--design-color': design.color }">
+                <label>
+                  <input v-model="form.design" type="radio" name="design" :value="design.id" required>
+                  <span class="order-design-swatch" aria-hidden="true"></span>
+                  <strong>{{ design.name }}</strong>
+                  <span>{{ priceLabel }}</span>
+                </label>
+                <a :href="'/sample?design=' + design.id" target="_blank" rel="noopener" :aria-label="design.name + ' 미리보기 (새 창)'">미리보기</a>
+              </div>
             </div>
-          </div>
+          </details>
         </fieldset>
 
         <section v-if="info?.cardMode === 'TEST'" class="order-result">
@@ -293,115 +324,133 @@ async function sendOrder() {
         <p v-else-if="info && !info.cardMode" class="order-note">현재 계좌이체로 주문할 수 있습니다.</p>
 
         <fieldset v-for="person in people" :key="person.key" :disabled="sending || closed" :aria-labelledby="person.key + '-section'">
-          <h2 class="order-section-title" :id="person.key + '-section'">{{ person.label }} 프로필 카드</h2>
-          <p class="order-note">카드에 그대로 들어갑니다. 이름 10자, 직업 15자, 취미 1~3개(각 12자), 성격·특징은 줄바꿈으로 최대 3문장이고 한 문장은 40자까지입니다.</p>
-          <div class="order-grid">
-            <label>{{ person.label }} 이름 <span class="order-counter">{{ chars(form.profiles[person.key].name) }}/{{ profileLimits.name }}</span><input v-model.trim="form.profiles[person.key].name" required maxlength="10" :data-field="person.key + '-name'" :autocomplete="person.key === 'groom' ? 'name' : 'off'"></label>
-            <label>직업 <span class="order-counter">{{ chars(form.profiles[person.key].job) }}/{{ profileLimits.job }}</span><input v-model.trim="form.profiles[person.key].job" required maxlength="15" :data-field="person.key + '-job'"></label>
-            <label v-for="index in 3" :key="index">
-              <span class="order-field-name">취미 {{ index }}<template v-if="index > 1"> (선택)</template><span class="order-counter">{{ chars(form.profiles[person.key].hobbies[index - 1]) }}/{{ profileLimits.hobby }}</span></span>
-              <input v-model.trim="form.profiles[person.key].hobbies[index - 1]" :required="index === 1" maxlength="12" :data-field="index === 1 ? person.key + '-hobby' : undefined">
-            </label>
-            <label>성격·특징
-              <textarea v-model="form.profiles[person.key].traits" required rows="3" maxlength="150" placeholder="최대 3줄, 한 줄에 40자까지" :data-field="person.key + '-traits'"></textarea>
-              <span class="order-counter" :class="{ over: traitMeter(form.profiles[person.key].traits).count > 3 || traitMeter(form.profiles[person.key].traits).longest > 40 }">
-                최대 3줄, 한 줄에 40자까지 · {{ traitMeter(form.profiles[person.key].traits).count }}/3줄 · 가장 긴 줄 {{ traitMeter(form.profiles[person.key].traits).longest }}/40자
-              </span>
-            </label>
-          </div>
+          <details class="order-section" @toggle="updateSections">
+            <summary class="order-section-title" :id="person.key + '-section'">{{ person.label }} 프로필 카드</summary>
+            <p class="order-note">카드에 그대로 들어갑니다. 이름 10자, 직업 15자, 취미 1~3개(각 12자), 성격·특징은 줄바꿈으로 최대 3문장이고 한 문장은 40자까지입니다.</p>
+            <div class="order-grid">
+              <label>{{ person.label }} 이름 <span class="order-counter">{{ chars(form.profiles[person.key].name) }}/{{ profileLimits.name }}</span><input v-model.trim="form.profiles[person.key].name" required maxlength="10" :data-field="person.key + '-name'" :autocomplete="person.key === 'groom' ? 'name' : 'off'"></label>
+              <label>직업 <span class="order-counter">{{ chars(form.profiles[person.key].job) }}/{{ profileLimits.job }}</span><input v-model.trim="form.profiles[person.key].job" required maxlength="15" :data-field="person.key + '-job'"></label>
+              <label v-for="index in 3" :key="index">
+                <span class="order-field-name">취미 {{ index }}<template v-if="index > 1"> (선택)</template><span class="order-counter">{{ chars(form.profiles[person.key].hobbies[index - 1]) }}/{{ profileLimits.hobby }}</span></span>
+                <input v-model.trim="form.profiles[person.key].hobbies[index - 1]" :required="index === 1" maxlength="12" :data-field="index === 1 ? person.key + '-hobby' : undefined">
+              </label>
+              <label>성격·특징
+                <textarea v-model="form.profiles[person.key].traits" required rows="3" maxlength="150" placeholder="최대 3줄, 한 줄에 40자까지" :data-field="person.key + '-traits'"></textarea>
+                <span class="order-counter" :class="{ over: traitMeter(form.profiles[person.key].traits).count > 3 || traitMeter(form.profiles[person.key].traits).longest > 40 }">
+                  최대 3줄, 한 줄에 40자까지 · {{ traitMeter(form.profiles[person.key].traits).count }}/3줄 · 가장 긴 줄 {{ traitMeter(form.profiles[person.key].traits).longest }}/40자
+                </span>
+              </label>
+            </div>
+          </details>
         </fieldset>
 
         <fieldset :disabled="sending || closed" aria-labelledby="wedding-section">
-          <h2 class="order-section-title" id="wedding-section">예식 정보</h2>
-          <div class="order-grid">
-            <label>예식 날짜<input v-model="form.date" data-field="date" type="date" required min="1900-01-01" max="9999-12-31"></label>
-            <label>예식 시간 (한국 시간)<input v-model="form.time" data-field="time" type="time" required></label>
-            <label>예식장<input v-model.trim="form.venue" data-field="venue" required maxlength="100" placeholder="예: 무비데이 웨딩홀"></label>
-            <label>홀 · 층 (선택)<input v-model.trim="form.hall" maxlength="100" placeholder="예: 1층 그랜드홀"></label>
-            <p class="order-note">예식장 이름과 홀·층은 영상 자막과 내레이션에 입력한 그대로 들어갑니다. 비어 있으면 그 칸은 빠집니다.</p>
-            <label>주소<input v-model.trim="form.address" data-field="address" required maxlength="200" autocomplete="street-address"></label>
-          </div>
+          <details class="order-section" @toggle="updateSections">
+            <summary class="order-section-title" id="wedding-section">예식 정보</summary>
+            <div class="order-grid">
+              <label>예식 날짜<input v-model="form.date" data-field="date" type="date" required min="1900-01-01" max="9999-12-31"></label>
+              <label>예식 시간 (한국 시간)<input v-model="form.time" data-field="time" type="time" required></label>
+              <label>예식장<input v-model.trim="form.venue" data-field="venue" required maxlength="100" placeholder="예: 무비데이 웨딩홀"></label>
+              <label>홀 · 층 (선택)<input v-model.trim="form.hall" maxlength="100" placeholder="예: 1층 그랜드홀"></label>
+              <p class="order-note">예식장 이름과 홀·층은 영상 자막과 내레이션에 입력한 그대로 들어갑니다. 비어 있으면 그 칸은 빠집니다.</p>
+              <label>주소<input v-model.trim="form.address" data-field="address" required maxlength="200" autocomplete="street-address"></label>
+            </div>
+          </details>
         </fieldset>
 
         <fieldset :disabled="sending || closed" aria-labelledby="directions-section">
-          <h2 class="order-section-title" id="directions-section">오시는 길 · 안내 (선택)</h2>
-          <div class="order-grid">
-            <label>지하철 (선택)<textarea v-model.trim="form.subway" rows="2" maxlength="300"></textarea></label>
-            <label>버스 (선택)<textarea v-model.trim="form.bus" rows="2" maxlength="300"></textarea></label>
-            <label>주차 (선택)<textarea v-model.trim="form.parking" rows="2" maxlength="500"></textarea></label>
-            <label>식사 (선택)<textarea v-model.trim="form.meal" rows="2" maxlength="500"></textarea></label>
-          </div>
+          <details class="order-section" @toggle="updateSections">
+            <summary class="order-section-title" id="directions-section">오시는 길 · 안내 (선택)</summary>
+            <div class="order-grid">
+              <label>지하철 (선택)<textarea v-model.trim="form.subway" rows="2" maxlength="300"></textarea></label>
+              <label>버스 (선택)<textarea v-model.trim="form.bus" rows="2" maxlength="300"></textarea></label>
+              <label>주차 (선택)<textarea v-model.trim="form.parking" rows="2" maxlength="500"></textarea></label>
+              <label>식사 (선택)<textarea v-model.trim="form.meal" rows="2" maxlength="500"></textarea></label>
+            </div>
+          </details>
         </fieldset>
 
         <fieldset :disabled="sending || closed" aria-labelledby="greeting-section">
-          <h2 class="order-section-title" id="greeting-section">초대 문구 (선택)</h2>
-          <label>비워 두면 아래 기본 문구를 사용합니다
-            <textarea v-model.trim="form.greeting" rows="5" maxlength="1000" :placeholder="defaultGreeting"></textarea>
-          </label>
+          <details class="order-section" @toggle="updateSections">
+            <summary class="order-section-title" id="greeting-section">초대 문구 (선택)</summary>
+            <label>비워 두면 아래 기본 문구를 사용합니다
+              <textarea v-model.trim="form.greeting" rows="5" maxlength="1000" :placeholder="defaultGreeting"></textarea>
+            </label>
+          </details>
         </fieldset>
 
         <fieldset :disabled="sending || closed" aria-labelledby="accounts-section">
-          <h2 class="order-section-title" id="accounts-section">마음 전하실 계좌 (선택, 최대 4곳)</h2>
-          <div class="order-grid">
-            <fieldset v-for="{ key, label } in accountSides" :key="key" class="order-account">
-              <h3 class="order-section-title">{{ label }}</h3>
-              <div class="order-grid">
-                <label>은행 (선택)<input v-model.trim="form.accounts[key].bank" maxlength="40"></label>
-                <label>예금주 (선택)<input v-model.trim="form.accounts[key].holder" maxlength="40"></label>
-                <label>계좌번호 (선택)<input v-model.trim="form.accounts[key].number" maxlength="60" inputmode="numeric" autocomplete="off"></label>
-              </div>
-            </fieldset>
-          </div>
+          <details class="order-section" @toggle="updateSections">
+            <summary class="order-section-title" id="accounts-section">마음 전하실 계좌 (선택, 최대 4곳)</summary>
+            <div class="order-grid">
+              <fieldset v-for="{ key, label } in accountSides" :key="key" class="order-account">
+                <h3 class="order-section-title">{{ label }}</h3>
+                <div class="order-grid">
+                  <label>은행 (선택)<input v-model.trim="form.accounts[key].bank" maxlength="40"></label>
+                  <label>예금주 (선택)<input v-model.trim="form.accounts[key].holder" maxlength="40"></label>
+                  <label>계좌번호 (선택)<input v-model.trim="form.accounts[key].number" maxlength="60" inputmode="numeric" autocomplete="off"></label>
+                </div>
+              </fieldset>
+            </div>
+          </details>
         </fieldset>
 
         <fieldset :disabled="sending || closed" aria-labelledby="photos-section">
-          <h2 class="order-section-title" id="photos-section">사진</h2>
-          <div class="order-grid">
-            <p class="order-note">신랑·신부가 함께 나온 사진을 올려도 돼요.</p>
-            <label>신랑 얼굴 사진 (1장)
-              <input data-field="groom-photo" type="file" accept="image/jpeg,image/png,image/webp" multiple required @change="onGroomFaces">
-            </label>
-            <div v-if="groomFaces.length" class="order-files">
-              <img v-for="item in groomFaces" :key="item.url" :src="item.url" :alt="item.name">
+          <details class="order-section" @toggle="updateSections">
+            <summary class="order-section-title" id="photos-section">사진</summary>
+            <div class="order-grid">
+              <p class="order-note">신랑·신부가 함께 나온 사진을 올려도 돼요.</p>
+              <label>신랑 얼굴 사진 (1장)
+                <input data-field="groom-photo" type="file" accept="image/jpeg,image/png,image/webp" multiple required @change="onGroomFaces">
+              </label>
+              <div v-if="groomFaces.length" class="order-files">
+                <img v-for="item in groomFaces" :key="item.url" :src="item.url" :alt="item.name">
+              </div>
+              <label>신부 얼굴 사진 (1장)
+                <input data-field="bride-photo" type="file" accept="image/jpeg,image/png,image/webp" multiple required @change="onBrideFaces">
+              </label>
+              <div v-if="brideFaces.length" class="order-files">
+                <img v-for="item in brideFaces" :key="item.url" :src="item.url" :alt="item.name">
+              </div>
+              <label>갤러리 사진 (선택, 최대 20장)
+                <input type="file" accept="image/jpeg,image/png,image/webp" multiple @change="onGallery">
+              </label>
+              <p class="order-note">정면에서 얼굴이 가리지 않은 사진을 올려 주세요. 한 장에 20MB 이하, JPEG·PNG·WebP. 얼굴 사진은 캐릭터를 만들 때만 쓰고 청첩장에 그대로 올리지 않습니다. 갤러리 사진은 청첩장에 실물 사진으로 들어갑니다.</p>
+              <div v-if="gallery.length" class="order-files">
+                <img v-for="item in gallery" :key="item.url" :src="item.url" :alt="item.name">
+              </div>
             </div>
-            <label>신부 얼굴 사진 (1장)
-              <input data-field="bride-photo" type="file" accept="image/jpeg,image/png,image/webp" multiple required @change="onBrideFaces">
-            </label>
-            <div v-if="brideFaces.length" class="order-files">
-              <img v-for="item in brideFaces" :key="item.url" :src="item.url" :alt="item.name">
-            </div>
-            <label>갤러리 사진 (선택, 최대 20장)
-              <input type="file" accept="image/jpeg,image/png,image/webp" multiple @change="onGallery">
-            </label>
-            <p class="order-note">정면에서 얼굴이 가리지 않은 사진을 올려 주세요. 한 장에 20MB 이하, JPEG·PNG·WebP. 얼굴 사진은 캐릭터를 만들 때만 쓰고 청첩장에 그대로 올리지 않습니다. 갤러리 사진은 청첩장에 실물 사진으로 들어갑니다.</p>
-            <div v-if="gallery.length" class="order-files">
-              <img v-for="item in gallery" :key="item.url" :src="item.url" :alt="item.name">
-            </div>
-          </div>
+          </details>
         </fieldset>
 
         <fieldset :disabled="sending || closed" aria-labelledby="orderer-section">
-          <h2 class="order-section-title" id="orderer-section">주문자</h2>
-          <div class="order-grid">
-            <label>주문자 이름<input v-model.trim="form.ordererName" data-field="orderer-name" required maxlength="30" autocomplete="name"></label>
-            <label>휴대폰 번호<input v-model.trim="form.phone" data-field="phone" type="tel" required maxlength="30" autocomplete="tel" placeholder="010-0000-0000"></label>
-            <label>이메일<input v-model.trim="form.email" data-field="email" type="email" required maxlength="120" autocomplete="email"></label>
-          </div>
-          <p class="order-note">주문자 이름과 휴대폰 번호로 신청 내역을 다시 찾습니다. 완성 안내는 이메일로 갑니다.</p>
+          <details class="order-section" @toggle="updateSections">
+            <summary class="order-section-title" id="orderer-section">주문자</summary>
+            <div class="order-grid">
+              <label>주문자 이름<input v-model.trim="form.ordererName" data-field="orderer-name" required maxlength="30" autocomplete="name"></label>
+              <label>휴대폰 번호<input v-model.trim="form.phone" data-field="phone" type="tel" required maxlength="30" autocomplete="tel" placeholder="010-0000-0000"></label>
+              <label>이메일<input v-model.trim="form.email" data-field="email" type="email" required maxlength="120" autocomplete="email"></label>
+            </div>
+            <p class="order-note">주문자 이름과 휴대폰 번호로 신청 내역을 다시 찾습니다. 완성 안내는 이메일로 갑니다.</p>
+          </details>
         </fieldset>
 
         <fieldset v-if="info?.cardMode === 'LIVE'" :disabled="sending || closed" aria-label="결제 수단">
-          <h2 class="order-section-title">결제 수단 · {{ priceLabel }}</h2>
-          <label class="order-check"><input v-model="form.paymentMethod" type="radio" value="card">신용카드 (이지페이)</label>
-          <label class="order-check"><input v-model="form.paymentMethod" type="radio" value="bank">계좌이체</label>
+          <details class="order-section" @toggle="updateSections">
+            <summary class="order-section-title">결제 수단 · {{ priceLabel }}</summary>
+            <label class="order-check"><input v-model="form.paymentMethod" type="radio" value="card">신용카드 (이지페이)</label>
+            <label class="order-check"><input v-model="form.paymentMethod" type="radio" value="bank">계좌이체</label>
+          </details>
         </fieldset>
         <fieldset :disabled="sending || closed" aria-labelledby="consent-section">
-          <h2 class="order-section-title" id="consent-section">동의</h2>
-          <div class="order-grid">
-            <label class="order-check"><input v-model="form.terms" data-field="terms" type="checkbox" required> <span><a href="/terms" target="_blank" rel="noopener">이용약관</a>을 읽었고 동의합니다.</span></label>
-            <label class="order-check"><input v-model="form.privacy" data-field="privacy" type="checkbox" required> <span><a href="/privacy" target="_blank" rel="noopener">개인정보 처리방침</a>에 동의합니다. 얼굴 사진은 캐릭터 제작에 사용하며, 고객 사진과 생성 파일은 완성 또는 취소 후 30일, 청첩장 페이지는 예식일로부터 6개월 뒤 삭제될 수 있습니다.</span></label>
-            <label class="order-check"><input v-model="form.refund" data-field="refund" type="checkbox" required> <span><a href="/refund" target="_blank" rel="noopener">환불 정책</a>을 읽었고, 맞춤 제작이 시작된 뒤에는 청약철회가 제한되는 것에 동의합니다. 입력 실수는 다시 만들지 않습니다.</span></label>
-          </div>
+          <details class="order-section" @toggle="updateSections">
+            <summary class="order-section-title" id="consent-section">약관 동의</summary>
+            <div class="order-grid">
+              <label class="order-check"><input v-model="form.terms" data-field="terms" type="checkbox" required> <span><a href="/terms" target="_blank" rel="noopener">이용약관</a>을 읽었고 동의합니다.</span></label>
+              <label class="order-check"><input v-model="form.privacy" data-field="privacy" type="checkbox" required> <span><a href="/privacy" target="_blank" rel="noopener">개인정보 처리방침</a>에 동의합니다. 얼굴 사진은 캐릭터 제작에 사용하며, 고객 사진과 생성 파일은 완성 또는 취소 후 30일, 청첩장 페이지는 예식일로부터 6개월 뒤 삭제될 수 있습니다.</span></label>
+              <label class="order-check"><input v-model="form.refund" data-field="refund" type="checkbox" required> <span><a href="/refund" target="_blank" rel="noopener">환불 정책</a>을 읽었고, 맞춤 제작이 시작된 뒤에는 청약철회가 제한되는 것에 동의합니다. 입력 실수는 다시 만들지 않습니다.</span></label>
+            </div>
+          </details>
         </fieldset>
         <p v-if="error" ref="submitError" class="order-error order-error-submit" role="alert">{{ error }}</p>
         <button class="order-submit" type="submit" :disabled="sending || closed">내용 확인하고 신청</button>
@@ -428,3 +477,26 @@ async function sendOrder() {
     </div>
   </div>
 </template>
+
+<style scoped>
+.section-tools { display: flex; justify-content: flex-end; margin-top: .5rem; }
+.section-tools button {
+  background: transparent; border: 0; color: var(--accent); font-size: .9rem;
+  font-weight: 600; padding: .65rem .3rem; cursor: pointer;
+}
+.order-page form > fieldset { margin-top: .55rem; padding: 0 1rem; min-width: 0; }
+.section-tools + fieldset { margin-top: 0; }
+.order-section[open] { padding-bottom: 1rem; }
+.order-section > summary.order-section-title {
+  display: flex; align-items: center; justify-content: space-between; gap: .75rem;
+  min-height: 3.5rem; margin: 0 -1rem; padding: .85rem 1rem;
+  cursor: pointer; list-style: none; border-radius: 1.2rem;
+}
+.order-section > summary::-webkit-details-marker { display: none; }
+.order-section > summary::after {
+  content: ''; flex: none; width: .48rem; height: .48rem; margin: -.2rem .35rem 0 0;
+  border: solid var(--accent); border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.order-section[open] > summary::after { transform: rotate(225deg); margin-top: .2rem; }
+.order-section > summary:focus-visible { outline: 2px solid var(--accent); }
+</style>
