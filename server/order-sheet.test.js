@@ -170,7 +170,7 @@ test('order sheet rows, updates, and a non-blocking order create', async t => {
   assert.equal(row[13], '=HYPERLINK("https://invite.movieday.co.kr/admin/orders?order=abc","관리")')
   assert.equal(row[14], '=HYPERLINK("https://invite.movieday.co.kr/w/inv","청첩장")')
   assert.equal(row[15], "'@깨진 파일")
-  assert.equal(buildOrderSheetRow({ number: 'MD1', status: 'awaiting_payment', amount: 10000 }).at(11), '입금대기')
+  assert.equal(buildOrderSheetRow({ number: 'MD1', status: 'awaiting_payment', amount: 10000 }).at(11), '결제대기')
   assert.equal(buildOrderSheetRow({ number: 'MD1', status: 'awaiting_payment', invitationUrl: '' }).at(14), '')
 
   const marker = 'SECRETLINE-DO-NOT-LOG'
@@ -241,12 +241,12 @@ test('order sheet rows, updates, and a non-blocking order create', async t => {
   assert.equal(decodeURIComponent(sheet.calls.find(call => call.method === 'GET').address).includes('주문!A:A'), true)
   assert.equal(sheet.rows()[0][0], '주문번호')
   assert.equal(sheet.rows()[1][0], sample.number)
-  assert.equal(sheet.rows()[1][11], '입금대기')
+  assert.equal(sheet.rows()[1][11], '결제대기')
   const before = sheet.rows().length
   recordOrderOnSheet({ ...sample, status: 'payment_confirmed', note: '김주문 입금', paymentConfirmedAt: Date.UTC(2026, 11, 9, 1, 0) })
   await flushOrderSheetForTests()
   assert.equal(sheet.rows().length, before)
-  assert.equal(sheet.rows()[1][11], '입금확인')
+  assert.equal(sheet.rows()[1][11], '결제확인')
   assert.equal(sheet.rows()[1][12], '2026-12-09 10:00')
   assert.equal(sheet.rows()[1][15], '김주문 입금')
   assert.equal(sheet.calls.at(-1).address.includes('/values:batchUpdate'), true)
@@ -343,6 +343,7 @@ test('order sheet rows, updates, and a non-blocking order create', async t => {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(async () => {
     server.close()
+    route.close()
     await rm(directory, { recursive: true, force: true })
   })
   const base = 'http://127.0.0.1:' + server.address().port
@@ -377,7 +378,7 @@ test('order sheet rows, updates, and a non-blocking order create', async t => {
   assert.equal(live.rows()[1][8], '모바일 청첩장')
   assert.equal(live.rows()[1][9], 10000)
   assert.equal(live.rows()[1][10], '김 주문')
-  assert.equal(live.rows()[1][11], '입금대기')
+  assert.equal(live.rows()[1][11], '결제대기')
   assert.match(live.rows()[1][13], new RegExp('=HYPERLINK\\("http://127\\.0\\.0\\.1:\\d+/admin/orders\\?order=' + order.id + '","관리"\\)'))
   assert.equal(live.rows()[1][14], '')
 
@@ -389,7 +390,7 @@ test('order sheet rows, updates, and a non-blocking order create', async t => {
   assert.equal(confirmed.status, 200)
   await flushOrderSheetForTests()
   assert.equal(live.rows().filter(item => item[0] === created.number).length, 1)
-  assert.equal(live.rows()[1][11], '입금확인')
+  assert.equal(live.rows()[1][11], '결제확인')
   assert.equal(live.rows()[1][15], '입금 확인')
   assert.match(live.rows()[1][12], /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
 

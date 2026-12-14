@@ -26,6 +26,7 @@ async function listen(t) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(async () => {
     server.close()
+    route.close()
     await rm(directory, { recursive: true, force: true })
   })
   return {

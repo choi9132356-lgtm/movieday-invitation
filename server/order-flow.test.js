@@ -97,6 +97,7 @@ async function listen(t, env = {}) {
       if (value === undefined) delete process.env[key]
       else process.env[key] = value
     }
+    route.close()
     await rm(directory, { recursive: true, force: true })
   })
   return {
@@ -880,7 +881,7 @@ test('startup assigns green to existing invitations that have no design', async 
     insert.run('legacy', legacy, legacy, 100)
     insert.run('custom', burgundy, null, 200)
 
-    invitationRoutes({ directory, password: 'test-pass' })
+    invitationRoutes({ directory, password: 'test-pass' }).close()
 
     const read = db.prepare('SELECT draft, published, updated FROM invitations WHERE id = ?')
     const backfilled = read.get('legacy')
@@ -911,4 +912,68 @@ test('the sample uses the specified published invitation and omits payment and o
   } finally {
     db.close()
   }
+})
+
+test('review checkout uses the catalog price and never creates a production order', async t => {
+  const { base } = await listen(t, {
+    PORTONE_MODE: 'TEST', PORTONE_KICC_REVIEW_ENABLED: 'true',
+    PORTONE_KICC_REVIEW_STORE_ID: 'store-review', PORTONE_KICC_REVIEW_CHANNEL_KEY: 'review',
+  })
+  const info = async () => (await fetch(base + '/api/order-info')).json()
+  const before = await info()
+  assert.equal(before.cardMode, 'TEST')
+  for (const design of ['green', 'ivory', 'burgundy']) {
+    const response = await fetch(base + '/api/orders/card/start', { method: 'POST', body: JSON.stringify({ design, amount: 1004 }) })
+    const payment = await response.json()
+    assert.equal(payment.totalAmount, 10000)
+    assert.equal(payment.channelKey, 'review')
+    assert.equal(payment.payMethod, 'CARD')
+    assert.match(payment.paymentId, /^mdt/)
+  }
+  const blocked = await fetch(base + '/api/orders', { method: 'POST', body: orderForm({ paymentMethod: 'card' }) })
+  assert.equal(blocked.status, 409)
+  assert.equal((await info()).remainingToday, before.remainingToday)
+})
+
+test('live checkout verifies PortOne and only advances an unpaid card order once', async t => {
+  const { base, directory } = await listen(t, {
+    PORTONE_MODE: 'LIVE', PORTONE_LIVE_STORE_ID: 'store-1', PORTONE_LIVE_CHANNEL_KEY: 'live',
+    PORTONE_LIVE_API_SECRET: 'private-secret', ORDER_WEBHOOK_URL: '',
+  })
+  const created = await fetch(base + '/api/orders', { method: 'POST', body: orderForm({ design: 'ivory', paymentMethod: 'card' }) })
+  assert.equal(created.status, 201)
+  const receipt = await created.json()
+  assert.equal(receipt.bank.configured, false)
+  const url = base + '/api/orders/access/' + receipt.statusPath.split('/').at(-1)
+  const post = (url, body = {}) => fetch(url, { method: 'POST', body: JSON.stringify(body) })
+  const start = await (await post(url + '/card/start')).json()
+  assert.equal(start.totalAmount, 10000)
+  assert.match(start.orderName, /아이보리/)
+  assert.ok(!JSON.stringify(start).includes('private-secret'))
+  assert.equal((await (await post(url + '/card/start')).json()).paymentId, start.paymentId)
+  const realFetch = globalThis.fetch
+  const payment = { status: 'PAID', id: start.paymentId, storeId: 'store-1', channel: { type: 'LIVE', key: 'live' },
+    currency: 'KRW', amount: { total: 10000 }, method: { type: 'PaymentMethodCard' } }
+  let override = {}
+  t.mock.method(globalThis, 'fetch', async (target, options) => {
+    if (!String(target).startsWith('https://api.portone.io/')) return realFetch(target, options)
+    assert.equal(new URL(target).pathname, '/payments/' + start.paymentId)
+    assert.equal(options.headers.Authorization, 'PortOne private-secret')
+    return Response.json({ ...payment, ...override })
+  })
+  for (override of [{ amount: { total: 1 } }, { status: 'FAILED' }, { channel: { type: 'TEST', key: 'live' } },
+    { storeId: 'other' }, { id: 'other' }, { currency: 'USD' }, { method: { type: 'Transfer' } }]) {
+    assert.equal((await post(url + '/card/verify', { status: 'PAID' })).status, 409)
+  }
+  assert.equal((await (await fetch(url)).json()).status, 'awaiting_payment')
+  override = {}
+  const notify = () => post(base + '/api/orders/card/notify', { type: 'Transaction.Paid', data: { paymentId: start.paymentId } })
+  await Promise.all([notify(), post(url + '/card/verify')])
+  assert.equal((await notify()).status, 200)
+  assert.equal((await (await fetch(url)).json()).status, 'payment_confirmed')
+  assert.equal((await post(url + '/card/start')).status, 409)
+  const db = new DatabaseSync(join(directory, 'invitations.sqlite'))
+  try {
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM order_events WHERE kind='status'").get().n, 1)
+  } finally { db.close() }
 })

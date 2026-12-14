@@ -1,4 +1,5 @@
 <script setup>
+import CardPayment from './CardPayment.vue'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { accountSides, emptyAccounts } from '../accounts.js'
 import { compileProfile, consentVersion, defaultGreeting, emptyProfileForm, productionTimeNotice, profileLimits } from '../order-shared.js'
@@ -13,7 +14,7 @@ const people = [
   { key: 'bride', label: '신부' },
 ]
 const form = reactive({
-  design: '',
+  design: '', paymentMethod: 'bank',
   profiles: { groom: emptyProfileForm(), bride: emptyProfileForm() },
   date: '', time: '', venue: '', hall: '', address: '',
   subway: '', bus: '', parking: '', meal: '',
@@ -189,7 +190,7 @@ async function sendOrder() {
     const payload = new FormData()
     const { terms, privacy, refund, accounts, design, date, time, venue, hall, address, subway, bus, parking, meal, greeting, ordererName, email, phone } = form
     payload.set('details', JSON.stringify({
-      design, profiles, date, time, venue, hall, address, subway, bus, parking, meal, greeting, ordererName, email, phone, accounts,
+      paymentMethod: form.paymentMethod, design, profiles, date, time, venue, hall, address, subway, bus, parking, meal, greeting, ordererName, email, phone, accounts,
       consents: { terms, privacy, refund, version: consentVersion },
     }))
     const groups = [
@@ -207,6 +208,11 @@ async function sendOrder() {
     const response = await fetch('/api/orders', { method: 'POST', body: payload })
     const body = await response.json().catch(() => null)
     if (!response.ok) throw new Error(body?.error || '신청을 저장하지 못했습니다.')
+    if (form.paymentMethod === 'card') {
+      reviewDialog.value?.close()
+      location.replace(body.statusPath)
+      return
+    }
     result.value = body
     reviewDialog.value?.close()
     window.scrollTo(0, 0)
@@ -224,14 +230,13 @@ async function sendOrder() {
       <header>
         <a href="/order">무비데이</a>
         <nav class="order-nav">
-          <a href="/sample">샘플보기</a>
+          <a href="/sample">완성 예시</a>
           <a href="/order/lookup">주문 찾기</a>
         </nav>
       </header>
       <template v-if="result">
         <h1>신청이 접수되었습니다</h1>
         <p class="order-lead">입금이 확인된 뒤에 제작을 시작합니다. {{ productionTimeNotice }} 주문번호를 입금 메모에 적어 주세요.</p>
-        <p class="order-beta">지금은 베타 테스트 기간이에요. 결제는 계좌이체로만 받을 수 있어요.</p>
         <section class="order-result" aria-labelledby="order-number-title">
           <h2 id="order-number-title">주문번호</h2>
           <p><strong>{{ result.number }}</strong></p>
@@ -253,21 +258,20 @@ async function sendOrder() {
       </template>
       <form v-else @submit.prevent="submit">
         <h1>애니메이션 청첩장 신청</h1>
-        <p class="order-lead">얼굴 사진으로 캐릭터를 만들고, 모바일 청첩장 링크를 제작합니다. 제작비는 {{ priceLabel }}이고, 계좌이체로 입금한 뒤에 시작합니다.</p>
+        <p class="order-lead">얼굴 사진으로 캐릭터를 만들고, 모바일 청첩장 링크를 제작합니다. 세 가지 상품 모두 {{ priceLabel }}이며 회원가입 없이 주문할 수 있습니다.</p>
         <ol class="order-steps" aria-label="진행 순서">
           <li class="current">내용 입력</li>
           <li>내용 확인</li>
-          <li>계좌이체</li>
+          <li>결제</li>
           <li>시안 선택</li>
           <li>완성</li>
         </ol>
-        <p class="order-price">입금이 확인되면 시안 2장 중 하나를 고르고, 그 시안으로 청첩장과 초대 영상이 만들어집니다. 이름, 예식 일시, 예식장은 영상·자막·내레이션에 입력한 그대로 들어갑니다. 신청 후 입력 실수는 고칠 수 없고, 저희 실수로 잘못 나온 경우에만 다시 만듭니다. {{ productionTimeNotice }}</p>
-        <p class="order-beta">지금은 베타 테스트 기간이에요. 결제는 계좌이체로만 받을 수 있어요.</p>
+        <p class="order-price">결제가 확인되면 시안 2장 중 하나를 고르고, 그 시안으로 청첩장과 초대 영상이 만들어집니다. 이름, 예식 일시, 예식장은 영상·자막·내레이션에 입력한 그대로 들어갑니다. 신청 후 입력 실수는 고칠 수 없고, 저희 실수로 잘못 나온 경우에만 다시 만듭니다. {{ productionTimeNotice }}</p>
         <p v-if="closed" class="order-error" role="status">오늘은 신청이 마감되었습니다. 내일 다시 신청해 주세요.</p>
         <p v-if="error" class="order-error" role="alert">{{ error }}</p>
 
         <fieldset :disabled="sending || closed" aria-labelledby="design-section">
-          <h2 id="design-section" class="order-section-title">청첩장 디자인</h2>
+          <h2 id="design-section" class="order-section-title">모바일 청첩장 상품 선택</h2>
           <div class="order-designs">
             <div v-for="design in invitationDesigns" :key="design.id" class="order-design" :style="{ '--design-color': design.color }">
               <label>
@@ -280,6 +284,13 @@ async function sendOrder() {
             </div>
           </div>
         </fieldset>
+
+        <section v-if="info?.cardMode === 'TEST'" class="order-result">
+          <strong>신용카드 결제 · {{ invitationDesign(form.design).name }} · {{ priceLabel }}</strong>
+          <CardPayment :design="invitationDesign(form.design).id" :price="priceLabel" />
+        </section>
+        <p v-if="info?.cardMode === 'LIVE'" class="order-note">신용카드 또는 계좌이체로 결제할 수 있습니다.</p>
+        <p v-else-if="info && !info.cardMode" class="order-note">현재 계좌이체로 주문할 수 있습니다.</p>
 
         <fieldset v-for="person in people" :key="person.key" :disabled="sending || closed" :aria-labelledby="person.key + '-section'">
           <h2 class="order-section-title" :id="person.key + '-section'">{{ person.label }} 프로필 카드</h2>
@@ -379,6 +390,11 @@ async function sendOrder() {
           <p class="order-note">주문자 이름과 휴대폰 번호로 신청 내역을 다시 찾습니다. 완성 안내는 이메일로 갑니다.</p>
         </fieldset>
 
+        <fieldset v-if="info?.cardMode === 'LIVE'" :disabled="sending || closed" aria-label="결제 수단">
+          <h2 class="order-section-title">결제 수단 · {{ priceLabel }}</h2>
+          <label class="order-check"><input v-model="form.paymentMethod" type="radio" value="card">신용카드 (이지페이)</label>
+          <label class="order-check"><input v-model="form.paymentMethod" type="radio" value="bank">계좌이체</label>
+        </fieldset>
         <fieldset :disabled="sending || closed" aria-labelledby="consent-section">
           <h2 class="order-section-title" id="consent-section">동의</h2>
           <div class="order-grid">
@@ -399,13 +415,14 @@ async function sendOrder() {
           <dt>신랑</dt><dd>{{ form.profiles.groom.name }}</dd>
           <dt>신부</dt><dd>{{ form.profiles.bride.name }}</dd>
           <dt>청첩장 디자인</dt><dd>{{ invitationDesign(form.design).name }}</dd>
+          <dt>결제</dt><dd>{{ priceLabel }} · {{ form.paymentMethod === 'card' ? '신용카드' : '계좌이체' }}</dd>
           <dt>예식 일시</dt><dd>{{ reviewWhen }}</dd>
           <dt>예식장</dt><dd>{{ form.venue }}</dd>
           <dt>홀 · 층</dt><dd>{{ form.hall || '입력 없음' }}</dd>
         </dl>
         <p v-if="error" class="order-error" role="alert">{{ error }}</p>
         <label class="order-check"><input v-model="confirmedExact" type="checkbox"> <span>위 내용이 정확하고, 영상·자막·내레이션에 그대로 들어가는 것에 동의합니다.</span></label>
-        <button class="order-submit" type="button" :disabled="!confirmedExact || sending" @click="sendOrder">{{ sending ? '신청하는 중…' : '이 내용으로 신청하기' }}</button>
+        <button class="order-submit" type="button" :disabled="!confirmedExact || sending" @click="sendOrder">{{ sending ? '신청하는 중…' : form.paymentMethod === 'card' ? '신청 후 카드 결제로 이동' : '이 내용으로 신청하기' }}</button>
         <button class="order-quiet" type="button" :disabled="sending" @click="closeReview">다시 수정</button>
       </dialog>
     </div>

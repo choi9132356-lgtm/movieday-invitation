@@ -61,6 +61,7 @@ test('gmail connect stores secrets only on disk and the callback is not basic-au
     server.close()
     if (previousBase === undefined) delete process.env.PUBLIC_BASE_URL
     else process.env.PUBLIC_BASE_URL = previousBase
+    route.close()
     await rm(directory, { recursive: true, force: true })
   })
   const base = 'http://127.0.0.1:' + server.address().port
@@ -100,7 +101,7 @@ test('gmail connect stores secrets only on disk and the callback is not basic-au
   assert.deepEqual(saved, { ok: true, clientIdSuffix: 'abcdef' })
   assert.equal(JSON.stringify(saved).includes(clientSecret), false)
   const mode = (await stat(join(directory, 'gmail.json'))).mode & 0o777
-  assert.equal(mode, 0o600)
+  if (process.platform !== 'win32') assert.equal(mode, 0o600)
 
   const connect = await (await fetch(base + '/api/admin/gmail/connect', { headers: auth })).json()
   const authUrl = new URL(connect.authUrl)

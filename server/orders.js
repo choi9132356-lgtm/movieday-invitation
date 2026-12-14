@@ -1,3 +1,4 @@
+import { checkout, paymentConfig, verifyCard } from './portone.js'
 import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { validatedAccounts } from './guestbook.js'
@@ -21,12 +22,14 @@ const numberAlphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const hourMs = 60 * 60 * 1000
 const attempts = new Map()
 const successes = new Map()
+const cardAttempts = new Map()
 const lookups = new Map()
 let lastSweep = 0
 
 export function resetOrderLimits() {
   attempts.clear()
   successes.clear()
+  cardAttempts.clear()
   lookups.clear()
   lastSweep = 0
 }
@@ -52,7 +55,9 @@ function boundedInt(name, fallback, max) {
 }
 
 function orderPriceKrw() {
-  return boundedInt('ORDER_PRICE_KRW', 10000, 10_000_000)
+  const amount = boundedInt('ORDER_PRICE_KRW', 10000, 10_000_000)
+  if (!amount || amount === 1004) throw new OrderError(503, '판매 가격 설정을 확인해 주세요.')
+  return amount
 }
 
 function dailyOrderCap() {
@@ -175,8 +180,8 @@ async function formFrom(req, limit) {
   return new Response(body, { headers: { 'Content-Type': req.headers['content-type'] || '' } }).formData()
 }
 
-export function statusLetter({ groom, bride, number, statusUrl, bank, priceLabel }) {
-  const payment = bank?.configured
+export function statusLetter({ groom, bride, number, statusUrl, bank, priceLabel, card }) {
+  const payment = card ? '신용카드 결제 금액 ' + priceLabel + '\n아래 진행 화면에서 결제를 완료해 주세요.' : bank?.configured
     ? ['입금 계좌', bank.name, bank.account, bank.holder, '금액 ' + priceLabel, '입금 메모 ' + number].join('\n')
     : '입금 계좌는 진행 화면에서 안내됩니다.'
   return {
@@ -404,6 +409,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     const cap = dailyOrderCap()
     const used = countToday.get(seoulMidnight()).total
     json(res, 200, {
+      cardMode: paymentConfig()?.type || null,
       priceKrw,
       priceLabel: formatKrw(priceKrw),
       bankConfigured: bankInstructions().configured,
@@ -440,6 +446,12 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     const design = input.design ?? defaultInvitationDesign
     if (!isInvitationDesign(design)) throw new OrderError(400, '청첩장 디자인을 확인해 주세요.')
     const payload = { design }
+    if (input.paymentMethod === 'card') {
+      if (paymentConfig()?.type !== 'LIVE') throw new OrderError(409, '현재 신용카드 주문을 받을 수 없습니다.')
+      payload.cardId = 'mdi' + randomBytes(16).toString('hex')
+    } else if ((input.paymentMethod ?? 'bank') !== 'bank') {
+      throw new OrderError(400, '결제 수단을 확인해 주세요.')
+    }
     for (const [field, limit] of Object.entries(textLimits)) {
       const missing = input[field] === undefined || input[field] === null
       const value = missing ? '' : input[field]
@@ -520,13 +532,13 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     const recorded = (successes.get(ip) || []).filter(time => Date.now() - time < hourMs)
     recorded.push(Date.now())
     successes.set(ip, recorded)
-    const bank = bankInstructions()
+    const bank = payload.cardId ? { configured: false } : bankInstructions()
     deliverWebhook(id, { event: 'order.created', orderId: id, number, createdAt: now })
     rememberSheet(readOrder.get(id), req)
     const statusPath = '/order/s/' + accessToken
     void sendOrderMail(req, payload.email, statusLetter({
       groom: payload.groom, bride: payload.bride, number, statusUrl: originFor(req, statusPath),
-      bank, priceLabel: formatKrw(amount),
+      card: Boolean(payload.cardId), bank, priceLabel: formatKrw(amount),
     }), id)
     json(res, 201, {
       number,
@@ -657,6 +669,10 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       if (!sameSite(req)) throw new OrderError(403, '관리자 화면에서 변경해 주세요.')
       const order = requireOrder(id)
       const status = input?.status
+      if (parsedPayload(order).cardId && ((order.status === 'awaiting_payment' && !['awaiting_payment', 'cancelled'].includes(status)) ||
+        (order.status !== 'awaiting_payment' && ['awaiting_payment', 'payment_confirmed'].includes(status)))) {
+        throw new OrderError(409, '카드 결제는 포트원 승인 확인 후 자동 처리됩니다.')
+      }
       if (!orderStatuses.some(item => item.id === status)) throw new OrderError(400, '주문 상태를 확인해 주세요.')
       const note = input?.note ?? ''
       if (typeof note !== 'string' || note.length > 500) throw new OrderError(400, '메모는 500자까지 입력할 수 있습니다.')
@@ -1044,7 +1060,8 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       weddingDate: order.wedding_date,
       amount: order.amount,
       priceLabel: formatKrw(order.amount),
-      bank: order.status === 'awaiting_payment' ? bankInstructions() : { configured: false },
+      card: Boolean(parsedPayload(order).cardId),
+      bank: !parsedPayload(order).cardId && order.status === 'awaiting_payment' ? bankInstructions() : { configured: false },
       memo: order.number,
       drafts: order.status === 'awaiting_selection' ? drafts.map(file => ({ id: file.id })) : [],
       selectedDraftId: order.selected_draft_id || '',
@@ -1224,6 +1241,59 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     json(res, 200, { invitationId, invitationUrl: guestUrl, status: 'completed', emailed: canSendMail() })
   }
 
+  const confirmCard = db.prepare("UPDATE orders SET status = 'payment_confirmed', updated_at = ? WHERE id = ? AND status = 'awaiting_payment'")
+  const findCard = db.prepare("SELECT * FROM orders WHERE json_extract(payload, '$.cardId') = ? LIMIT 1")
+
+  async function cardPayment(req, res, action, token) {
+    res.setHeader('Cache-Control', 'no-store')
+    const hook = action === 'notify'
+    if (!hook && !sameSite(req)) throw new OrderError(403, '주문 화면에서 다시 시도해 주세요.')
+    if (!allow(cardAttempts, clientIp(req), Date.now(), hook ? 600 : 120)) throw new OrderError(429, '잠시 후 다시 시도해 주세요.')
+    const config = paymentConfig()
+    if (!config || (token || hook ? 'LIVE' : 'TEST') !== config.type) throw new OrderError(503, '결제 채널을 사용할 수 없습니다.')
+    const input = await readJson(req)
+    if (config.type === 'TEST') {
+      if (action !== 'start' || !isInvitationDesign(input?.design)) throw new OrderError(400, '청첩장 상품을 선택해 주세요.')
+      return json(res, 200, checkout(config, 'mdt' + randomBytes(16).toString('hex'), orderPriceKrw(), input.design))
+    }
+    let order
+    if (hook) {
+      // Notifications only trigger an authenticated lookup. Never trust event amounts or status.
+      const id = input?.data?.paymentId
+      if (input?.type !== 'Transaction.Paid' || !/^mdi[a-f0-9]{32}$/.test(id) || !(order = findCard.get(id))) {
+        return json(res, 200, { received: true })
+      }
+    } else if (token) order = orderFromToken(token)
+    const { cardId: id, design } = parsedPayload(order)
+    if (!id) throw new OrderError(409, '카드 결제 주문이 아닙니다.')
+    if (order.status !== 'awaiting_payment') {
+      if (hook) return json(res, 200, { received: true })
+      throw new OrderError(409, '주문 상태가 변경되었습니다. 진행 화면을 확인해 주세요.')
+    }
+    const amount = order.amount
+    if (action === 'start') return json(res, 200, checkout(config, id, amount, design))
+    let paid
+    try { paid = await verifyCard(config, id, amount) }
+    catch { throw new OrderError(502, '결제 조회가 지연되고 있습니다. 다시 확인해 주세요.') }
+    if (!paid) throw new OrderError(409, '승인이 확인되지 않았습니다. 카드 승인 문자를 받으셨다면 다시 결제하지 말고 결제 결과를 조회해 주세요.')
+    const now = Date.now()
+    const event = { from: 'awaiting_payment', to: 'payment_confirmed', note: '이지페이 신용카드 ' + id }
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const changed = confirmCard.run(now, order.id).changes
+      if (changed) insertEvent.run(order.id, 'status', JSON.stringify(event), now)
+      db.exec('COMMIT')
+      if (!changed) return json(res, 200, { received: true })
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+    deliverWebhook(order.id, { event: event.to, orderId: order.id, from: event.from, to: event.to,
+      changedAt: now, source: 'portone' }, { required: true })
+    rememberSheet(readOrder.get(order.id), req)
+    json(res, 200, { verified: true })
+  }
+
   const orderPath = /^\/api\/admin\/orders\/([0-9a-f-]{36})$/
   const filesPath = /^\/api\/admin\/orders\/([0-9a-f-]{36})\/files$/
   const filePath = /^\/api\/admin\/orders\/([0-9a-f-]{36})\/files\/([0-9a-f-]{36})$/
@@ -1234,6 +1304,11 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
 
   return async (req, res, path) => {
     try {
+      const card = /^\/api\/orders\/(?:access\/([a-f0-9]{32})\/)?card\/(start|verify)$/.exec(path)
+      if (req.method === 'POST' && (card || path === '/api/orders/card/notify')) {
+        await cardPayment(req, res, card?.[2] || 'notify', card?.[1])
+        return true
+      }
       if (path === '/api/order-info' && req.method === 'GET') {
         await orderInfo(req, res)
         return true

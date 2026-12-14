@@ -1,4 +1,5 @@
 <script setup>
+import CardPayment from './CardPayment.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import BusinessFooter from './BusinessFooter.vue'
 import ContactBlock from './ContactBlock.vue'
@@ -17,7 +18,7 @@ let timer
 
 const steps = [
   { id: 'apply', label: '신청' },
-  { id: 'pay', label: '입금' },
+  { id: 'pay', label: '결제' },
   { id: 'draft', label: '시안' },
   { id: 'make', label: '제작' },
   { id: 'done', label: '완성' },
@@ -100,7 +101,7 @@ async function choose() {
       <header>
         <a href="/order">무비데이</a>
         <nav class="order-nav">
-          <a href="/sample">샘플보기</a>
+          <a href="/sample">완성 예시</a>
           <a href="/order/lookup">주문 찾기</a>
         </nav>
       </header>
@@ -117,9 +118,9 @@ async function choose() {
           <p>주문번호 <strong>{{ order.number }}</strong></p>
           <p>{{ order.groom }} · {{ order.bride }}<br>{{ order.weddingDate }}</p>
           <template v-if="order.status === 'awaiting_payment'">
-            <p class="order-beta">지금은 베타 테스트 기간이에요. 결제는 계좌이체로만 받을 수 있어요.</p>
             <p>금액 {{ order.priceLabel }}</p>
-            <template v-if="order.bank?.configured">
+            <CardPayment v-if="order.card" :token="token" :price="order.priceLabel" @refresh="refresh" />
+            <template v-else-if="order.bank?.configured">
               <p>은행 {{ order.bank.name }}<br>계좌 {{ order.bank.account }}<br>예금주 {{ order.bank.holder }}</p>
               <p>입금 메모에 <strong>{{ order.memo }}</strong>를 적어 주세요. 입금이 확인되면 시안을 만들기 시작합니다.</p>
             </template>
@@ -127,7 +128,7 @@ async function choose() {
           </template>
           <p v-else-if="order.status === 'payment_confirmed' || order.status === 'generating_drafts'">시안 2장이 준비되면 이 화면에서 고릅니다. 화면은 자동으로 갱신됩니다.</p>
           <p v-else-if="order.status === 'producing' || order.status === 'revision_requested'">고르신 시안으로 청첩장과 영상을 만들고 있습니다. 완성이 되면 이 화면에 링크가 나옵니다.</p>
-          <p v-else-if="order.status === 'cancelled'">주문이 취소되었습니다. 입금하셨다면 아래 문의로 주문번호를 보내 주세요.</p>
+          <p v-else-if="order.status === 'cancelled'">주문이 취소되었습니다. 결제하셨다면 아래 문의로 주문번호를 보내 주세요.</p>
           <p v-if="order.failureNote" class="order-error">{{ order.failureNote }}</p>
         </section>
 

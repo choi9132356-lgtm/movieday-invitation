@@ -1,6 +1,6 @@
-export const consentVersion = '2026-12-08.business-1'
+export const consentVersion = '2026-12-14.card-1'
 
-export const productionTimeNotice = '청첩장은 입금 확인 후 24시간 이내에 완성됩니다. 시간은 입금이 확인된 때부터 세고, 시안을 고르실 때까지 기다리던 시간은 포함하지 않습니다.'
+export const productionTimeNotice = '청첩장은 결제 확인 후 24시간 이내에 완성됩니다. 시간은 결제가 확인된 때부터 세고, 시안을 고르실 때까지 기다리던 시간은 포함하지 않습니다.'
 
 export const defaultGreeting = [
   '서로의 가장 다정한 사람이 되어',
@@ -10,8 +10,8 @@ export const defaultGreeting = [
 ].join('\n')
 
 export const orderStatuses = [
-  { id: 'awaiting_payment', label: '입금대기' },
-  { id: 'payment_confirmed', label: '입금확인' },
+  { id: 'awaiting_payment', label: '결제대기' },
+  { id: 'payment_confirmed', label: '결제확인' },
   { id: 'generating_drafts', label: '시안생성중' },
   { id: 'awaiting_selection', label: '시안선택대기' },
   { id: 'producing', label: '제작중' },
@@ -22,8 +22,8 @@ export const orderStatuses = [
 ]
 
 export const statusHint = {
-  awaiting_payment: '입금이 확인되면 캐릭터 시안 제작이 시작됩니다.',
-  payment_confirmed: '입금이 확인되었습니다. 시안을 만들고 있습니다.',
+  awaiting_payment: '결제가 확인되면 캐릭터 시안 제작이 시작됩니다.',
+  payment_confirmed: '결제가 확인되었습니다. 시안을 만들고 있습니다.',
   generating_drafts: '캐릭터 시안 2장을 만들고 있습니다.',
   awaiting_selection: '시안 2장 중 마음에 드는 하나를 골라 주세요.',
   producing: '고르신 시안으로 청첩장과 영상을 만들고 있습니다.',
