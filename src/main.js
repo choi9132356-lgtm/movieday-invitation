@@ -6,7 +6,13 @@ import './invitation-refresh.css'
 
 const path = location.pathname.replace(/\/+$/, '') || '/'
 const publishedPath = /^\/w\/([a-f0-9-]{36})\/?$/.exec(location.pathname)
-if (path === '/admin') {
+const params = new URLSearchParams(location.search)
+const returnId = params.get('paymentId')
+const returnToken = path === '/order' && params.has('cardReturn') && /^mdi[a-f0-9]{32}$/.test(returnId)
+  ? sessionStorage.getItem('md-return-' + returnId) : null
+if (returnToken && /^[a-f0-9]{32}$/.test(returnToken)) {
+  location.replace('/order/s/' + returnToken + '?paymentId=' + returnId + (params.has('code') ? '&code=cancel' : ''))
+} else if (path === '/admin') {
   import('./admin/Admin.vue').then(({ default: Admin }) => createApp(Admin).mount('#app'))
 } else if (path === '/admin/orders') {
   import('./admin/Orders.vue').then(({ default: Orders }) => createApp(Orders).mount('#app'))

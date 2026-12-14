@@ -95,7 +95,7 @@ async function refreshOne(id) {
 }
 
 function webhookLabel(item) {
-  if (item.event === 'payment_confirmed') return '입금확인'
+  if (item.event === 'payment_confirmed') return '결제확인'
   if (item.event === 'draft_selected') return '시안 선택'
   if (item.event === 'revision_requested') return '수정요청'
   if (item.event === 'order.created') return '새 주문'
@@ -219,7 +219,7 @@ async function copyText(text) {
       </aside>
       <main v-if="selected" class="admin-main">
         <h1>{{ selected.number }}</h1>
-        <p class="admin-note">{{ selected.groom }} · {{ selected.bride }} · {{ selected.weddingDate }} {{ selected.payload.time }} · {{ selected.priceLabel }}</p>
+        <p class="admin-note">{{ selected.groom }} · {{ selected.bride }} · {{ selected.weddingDate }} {{ selected.payload.time }} · {{ selected.priceLabel }} · {{ selected.payload.cardId ? "신용카드" : "계좌이체" }}</p>
         <p v-if="!bank?.configured" class="admin-note">입금 계좌 환경변수가 비어 있습니다. 고객 화면에는 계좌 대신 안내 대기 문구가 나갑니다.</p>
         <p v-else class="admin-note">안내 계좌 {{ bank.name }} {{ bank.account }} {{ bank.holder }}</p>
         <p v-if="selected.revisionCount > 0" class="admin-note">수정 상태로 바뀐 횟수 {{ selected.revisionCount }}회. 고객 화면에서는 수정 신청을 받지 않습니다.</p>
@@ -237,7 +237,7 @@ async function copyText(text) {
           <button type="button" class="admin-primary" :disabled="busy" @click="changeStatus">상태 저장</button>
         </div>
         <h2>제작 알림</h2>
-        <p class="admin-note">입금확인이 사장님이 직접 하는 단계입니다. 그 순간 봇에 알림이 가고, 이후 시안 선택과 공개는 자동입니다. 알림 실패는 여기 남습니다.</p>
+        <p class="admin-note">계좌이체만 직접 확인해 주세요. 카드 승인 확인은 자동입니다. 카드 환불은 포트원에서 별도로 처리해 주세요. 그 순간 봇에 알림이 가고, 이후 시안 선택과 공개는 자동입니다. 알림 실패는 여기 남습니다.</p>
         <p v-if="!selected.webhookLog?.length" class="admin-note">아직 알림 기록이 없습니다.</p>
         <ul v-else class="order-webhook">
           <li v-for="(item, index) in selected.webhookLog" :key="index" :class="{ 'order-webhook-fail': !item.ok }">

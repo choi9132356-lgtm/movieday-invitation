@@ -251,7 +251,7 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
     return json(res, 200, { ...draft, published: Boolean(published) })
   }
 
-  return async (req, res, next) => runWithMailDirectory(directory, async () => {
+  const route = async (req, res, next) => runWithMailDirectory(directory, async () => {
     const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname)
     if (req.method === 'GET' && path === '/api/admin/gmail/callback') return gmail(req, res, path)
     const admin = /^\/admin(?:\/orders)?\/?$/.test(path) || path.startsWith('/api/admin/')
@@ -317,6 +317,8 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
     if (path.startsWith('/api/')) return json(res, 404, null)
     next()
   })
+  route.close = () => db.close()
+  return route
 }
 
 export function publicInvitation(data) {

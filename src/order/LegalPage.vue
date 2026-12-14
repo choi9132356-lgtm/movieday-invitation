@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted } from 'vue'
-import { legalDocs, legalDraftNote } from '../legal.js'
+import { legalDocs } from '../legal.js'
 import BusinessFooter from './BusinessFooter.vue'
 import ContactBlock from './ContactBlock.vue'
 import './order.css'
@@ -19,7 +19,7 @@ onMounted(() => { document.title = doc.value.title + ' | 무비데이' })
       </header>
       <p class="draft-banner">{{ legalDraftNote }}</p>
       <h1>{{ doc.title }}</h1>
-      <p class="order-note">초안 기준일 {{ doc.updated }}.</p>
+      <p class="order-note">최종 수정일 {{ doc.updated }}.</p>
       <section v-for="section in doc.sections" :key="section.heading" class="legal-section">
         <h2>{{ section.heading }}</h2>
         <p v-for="(paragraph, index) in section.paragraphs" :key="index">{{ paragraph }}</p>
