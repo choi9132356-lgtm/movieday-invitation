@@ -261,3 +261,24 @@
   padding: .3rem;
   font-size: .85rem;
 }
+
+.order-progress {
+  margin-block: .85rem;
+  padding: 1rem 1.1rem;
+  border-radius: .9rem;
+  border: 1px solid #cfdcd1;
+  background: #f0f6f0;
+}
+.order-progress :is(h1, h2), .order-progress p {
+  margin: 0;
+}
+.order-progress p {
+  margin-top: .45rem;
+}
+.order-status-link {
+  display: inline-block;
+  padding: .6rem .85rem;
+  border-radius: .65rem;
+  background: #e8f1e8;
+  font-weight: 700;
+}

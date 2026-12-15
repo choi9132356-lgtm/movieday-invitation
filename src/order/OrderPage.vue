@@ -261,20 +261,23 @@ async function sendOrder() {
         </nav>
       </header>
       <template v-if="result">
-        <h1>신청이 접수되었습니다</h1>
-        <p class="order-lead">입금이 확인된 뒤에 제작을 시작합니다. {{ productionTimeNotice }} 주문번호를 입금 메모에 적어 주세요.</p>
+        <div class="order-progress">
+          <h1>신청 완료 · 입금 대기</h1>
+          <p v-if="result.bank?.configured">아래 계좌로 {{ result.priceLabel }}을 입금해 주세요. 입금 메모에는 주문번호를 적어 주세요. 무비데이가 입금을 확인하면 시안 2장을 준비합니다. 시안이 준비되면 ‘내 주문 진행 확인’에서 마음에 드는 시안 1장을 골라 주세요.</p>
+          <p v-else>입금 계좌 안내를 기다려 주세요. 무비데이가 입금을 확인하면 시안 2장을 준비합니다.</p>
+          <p v-if="result.draftEmailEnabled">시안이 준비되면 이메일로도 알려드려요.</p>
+        </div>
+        <p class="order-note">{{ productionTimeNotice }}</p>
         <section class="order-result" aria-labelledby="order-number-title">
           <h2 id="order-number-title">주문번호</h2>
           <p><strong>{{ result.number }}</strong></p>
-          <p>금액 {{ result.priceLabel }} · 상태 {{ result.statusLabel }}</p>
+          <p>금액 {{ result.priceLabel }}</p>
           <template v-if="result.bank?.configured">
             <p>은행 {{ result.bank.name }}<br>계좌 {{ result.bank.account }}<br>예금주 {{ result.bank.holder }}</p>
-            <p>입금 메모에 <strong>{{ result.memo }}</strong>를 적어 주세요.</p>
           </template>
           <p v-else>입금 계좌가 아직 설정되지 않았습니다. 주문번호는 발급되었으니 안내를 기다려 주세요.</p>
           <p v-if="result.greetingIsDefault" class="order-note">초대 문구를 비워 두셔서 기본 문구로 접수했습니다.</p>
-          <h2>내 주문 다시 보기</h2>
-          <p v-if="result.statusPath"><a :href="result.statusPath">내 주문 다시 보기</a></p>
+          <p v-if="result.statusPath"><a :href="result.statusPath" class="order-status-link">내 주문 진행 확인</a></p>
           <p class="order-link-row">
             <input :value="statusHref" readonly aria-label="진행 주소" @focus="$event.target.select()">
             <button type="button" @click="copyStatus">{{ copied ? '복사했습니다' : '주소 복사' }}</button>

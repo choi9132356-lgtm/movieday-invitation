@@ -33,13 +33,37 @@ const stepIndex = computed(() => {
   return -1
 })
 
-const waiting = computed(() => order.value && ['payment_confirmed', 'generating_drafts', 'producing', 'revision_requested', 'awaiting_selection'].includes(order.value.status))
+const progress = computed(() => {
+  const current = order.value
+  if (!current) return null
+  const confirmed = current.card ? '결제' : '입금'
+  switch (current.status) {
+    case 'awaiting_payment':
+      return current.card
+        ? { title: '카드 결제 대기', message: '아직 결제가 확인되지 않았어요. 아래에서 카드 결제를 완료해 주세요.' }
+        : { title: '입금 대기', message: current.bank?.configured
+          ? '아직 입금이 확인되지 않았어요. 입금 메모에 주문번호를 적어 주세요.'
+          : '입금 계좌 안내를 기다려 주세요.' }
+    case 'payment_confirmed':
+    case 'generating_drafts':
+      return { title: confirmed + ' 확인 · 시안 준비 중',
+        message: confirmed + '이 확인됐어요. 시안 2장이 준비되면 이 화면에서 하나를 골라 주세요.' }
+    case 'awaiting_selection':
+      return { title: '시안 선택 가능', message: '시안 2장이 준비됐어요. 아래에서 마음에 드는 시안 1장을 골라 주세요.' }
+    case 'producing':
+      return { title: '시안 선택 완료 · 제작 중', message: '선택하신 시안으로 청첩장과 영상을 만들고 있어요. 완성된 링크는 이 화면에서 확인할 수 있어요.' }
+    default:
+      return { title: current.statusLabel, message: current.hint }
+  }
+})
+
+const waiting = computed(() => order.value && ['awaiting_payment', 'payment_confirmed', 'generating_drafts', 'producing', 'revision_requested', 'awaiting_selection'].includes(order.value.status))
 const pendingDraft = computed(() => order.value?.drafts?.find(draft => draft.id === pendingId.value) || null)
 
 onMounted(() => {
   document.title = '청첩장 진행 | 무비데이'
   refresh()
-  timer = setInterval(() => { if (waiting.value) refresh() }, 4000)
+  timer = setInterval(() => { if (waiting.value && !busy.value) refresh() }, 4000)
 })
 onUnmounted(() => clearInterval(timer))
 
@@ -107,8 +131,12 @@ async function choose() {
       </header>
       <p v-if="error" class="order-error" role="alert">{{ error }}</p>
       <template v-if="order">
-        <h1>{{ order.statusLabel }}</h1>
-        <p class="order-lead">{{ order.hint }}</p>
+        <div class="order-progress" aria-live="polite">
+          <h1>{{ progress.title }}</h1>
+          <p>{{ progress.message }}</p>
+          <p v-if="order.draftEmailEnabled && ['payment_confirmed', 'generating_drafts'].includes(order.status)">시안이 준비되면 이메일로도 알려드려요.</p>
+          <p v-if="order.status === 'awaiting_payment'">결제 확인 후 시안 2장이 준비되면 이 화면에서 하나를 골라 주세요.</p>
+        </div>
         <p v-if="stepIndex >= 0" class="order-note">{{ productionTimeNotice }}</p>
         <ol v-if="stepIndex >= 0" class="order-steps" aria-label="진행 단계">
           <li v-for="(step, index) in steps" :key="step.id" :class="{ done: index < stepIndex, current: index === stepIndex }">{{ step.label }}</li>
@@ -126,8 +154,6 @@ async function choose() {
             </template>
             <p v-else>입금 계좌 안내를 준비하고 있습니다. 주문번호는 그대로 두시고 안내를 기다려 주세요.</p>
           </template>
-          <p v-else-if="order.status === 'payment_confirmed' || order.status === 'generating_drafts'">시안 2장이 준비되면 이 화면에서 고릅니다. 화면은 자동으로 갱신됩니다.</p>
-          <p v-else-if="order.status === 'producing' || order.status === 'revision_requested'">고르신 시안으로 청첩장과 영상을 만들고 있습니다. 완성이 되면 이 화면에 링크가 나옵니다.</p>
           <p v-else-if="order.status === 'cancelled'">주문이 취소되었습니다. 결제하셨다면 아래 문의로 주문번호를 보내 주세요.</p>
           <p v-if="order.failureNote" class="order-error">{{ order.failureNote }}</p>
         </section>

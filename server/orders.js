@@ -550,6 +550,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       memo: number,
       greetingIsDefault: payload.greetingIsDefault,
       statusPath,
+      draftEmailEnabled: canSendMail(),
     })
   }
 
@@ -969,11 +970,11 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     return JSON.parse(body.toString('utf8') || '{}')
   }
 
-  function sendOrderMail(req, to, letter, orderId) {
+  function sendOrderMail(req, to, letter, orderId, { markDelivery = true } = {}) {
     if (!canSendMail()) return
     void sendMail({ to, ...letter }).then(() => {
       const now = Date.now()
-      markNotified.run(now, now, orderId)
+      if (markDelivery) markNotified.run(now, now, orderId)
       insertEvent.run(orderId, 'mail', 'sent', now)
     }).catch(error => {
       const fields = mailFailureFields(error)
@@ -1055,6 +1056,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       status: order.status,
       statusLabel: statusLabel(order.status),
       hint: statusHint[order.status] || '',
+      draftEmailEnabled: canSendMail(),
       groom: order.groom,
       bride: order.bride,
       weddingDate: order.wedding_date,
@@ -1144,7 +1146,23 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       db.exec('ROLLBACK')
       throw error
     }
-    if (movedToSelection) rememberSheet(readOrder.get(id), req)
+    if (movedToSelection) {
+      rememberSheet(readOrder.get(id), req)
+      if (canSendMail() && order.email) {
+        const statusUrl = originFor(req, '/order/s/' + ensureAccessToken(order))
+        sendOrderMail(req, order.email, {
+          subject: order.number + ' 청첩장 시안을 골라 주세요',
+          text: [
+            '안녕하세요, 무비데이스튜디오입니다.',
+            '',
+            '청첩장 시안 2장이 준비됐어요. 아래 주문 진행 페이지에서 마음에 드는 시안 1장을 골라 주세요.',
+            statusUrl,
+            '',
+            '선택하신 시안으로 청첩장과 초대 영상을 제작합니다.',
+          ].join('\n'),
+        }, id, { markDelivery: false })
+      }
+    }
     detail(req, res, id)
   }
 
