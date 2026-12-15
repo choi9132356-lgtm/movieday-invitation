@@ -39,33 +39,6 @@
 .order-page h1 { font-size: 1.72rem; margin: 0 0 .45rem; }
 .order-page h2 { font-size: 1.08rem; margin: 0 0 .4rem; }
 .order-lead, .order-note { color: var(--muted); font-size: .94rem; line-height: 1.65; }
-.order-intro {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  border-radius: 1.2rem;
-  background: #faf3e9;
-  padding: clamp(1rem, 5vw, 1.55rem);
-  min-height: clamp(16.5rem, 70vw, 21rem);
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-}
-.order-intro::before, .order-intro::after {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-}
-.order-intro::before {
-  background: url('/og/order-intro-wedding.jpg') center 23% / cover no-repeat;
-  filter: blur(1px);
-  transform: scale(1.02);
-}
-.order-intro::after {
-  background: linear-gradient(0deg, #fff9f0 4%, rgb(255 249 240 / .96) 27%, rgb(255 249 240 / .55) 47%, transparent 67%);
-}
-.order-intro .order-lead { margin: 0; max-width: 24rem; }
 .order-price, .order-result, .order-contact, .order-beta {
   background: var(--paper);
   border: 1px solid rgba(36, 32, 28, .06);
