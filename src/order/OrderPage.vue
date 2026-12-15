@@ -286,8 +286,10 @@ async function sendOrder() {
         </section>
       </template>
       <form v-else ref="orderForm" novalidate @submit.prevent="submit">
-        <h1>애니메이션 청첩장 신청</h1>
-        <p class="order-lead">얼굴 사진으로 캐릭터를 만들고, 모바일 청첩장 링크를 제작합니다. 세 가지 상품 모두 {{ priceLabel }}이며 회원가입 없이 주문할 수 있습니다.</p>
+        <div class="order-intro">
+          <h1>애니메이션 청첩장 신청</h1>
+          <p class="order-lead">얼굴 사진으로 캐릭터를 만들고, 모바일 청첩장 링크를 제작합니다. 세 가지 상품 모두 {{ priceLabel }}이며 회원가입 없이 주문할 수 있습니다.</p>
+        </div>
         <ol class="order-steps" aria-label="진행 순서">
           <li class="current">내용 입력</li>
           <li>내용 확인</li>
