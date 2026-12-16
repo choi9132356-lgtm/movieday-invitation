@@ -187,6 +187,28 @@ async function markDelivered() {
   }
 }
 
+async function movePhotos() {
+  busy.value = true
+  message.value = ''
+  let moved = 0
+  try {
+    for (let step = 0; step < 80; step += 1) {
+      const response = await fetch('/api/admin/orders/drive-photos?limit=5', { method: 'POST' })
+      const body = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(body.error || '사진을 옮기지 못했습니다.')
+      moved += body.moved || 0
+      if (body.failed?.length) throw new Error(body.failed[0].error || '일부 사진을 옮기지 못했습니다.')
+      if (!body.pending) break
+      if (!body.moved) throw new Error('사진을 옮기지 못했습니다. 서버 파일은 그대로입니다.')
+    }
+    message.value = moved ? '고객 사진 ' + moved + '장을 드라이브로 옮겼습니다.' : '서버에 남은 고객 사진이 없습니다.'
+  } catch (error) {
+    message.value = error.message
+  } finally {
+    busy.value = false
+  }
+}
+
 async function moveVideos() {
   busy.value = true
   message.value = ''
@@ -248,6 +270,7 @@ async function copyText(text) {
         <p class="admin-note">청첩장에 쓰지 않는 파일 삭제 예정 {{ when(selected.filesPurgeAt) }} · 청첩장 페이지 정리일 {{ selected.pagePurgeOn }}</p>
         <div class="admin-actions">
           <button type="button" :disabled="busy" @click="moveVideos">서버에 남은 초대 영상을 드라이브로 옮기기</button>
+          <button type="button" :disabled="busy" @click="movePhotos">서버에 남은 고객 사진을 드라이브로 옮기기</button>
         </div>
 
         <div class="admin-grid">

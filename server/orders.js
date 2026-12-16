@@ -16,6 +16,7 @@ import {
 import { mediaSources } from './media-store.js'
 import { flushDriveRetire, queueDriveRetire } from './drive.js'
 import { migrateInvitationVideos } from './drive-migrate.js'
+import { customerPhotoSql, migrateCustomerPhotos, storeCustomerPhotoOnDrive } from './photo-drive.js'
 import { zipEntries } from './zip.js'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -291,7 +292,17 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     invitation_id, revision_count, customer_notified_at, files_purge_at, files_purged_at, page_purged_at,
     created_at, updated_at, access_token
   ) VALUES (?, ?, 'awaiting_payment', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, NULL, NULL, NULL, NULL, ?, ?, ?)`)
-  const insertFile = db.prepare('INSERT INTO order_files VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+  const orderFileColumns = db.prepare('PRAGMA table_info(order_files)').all()
+  for (const [name, ddl] of [
+    ['drive_file_id', 'drive_file_id TEXT'],
+    ['byte_size', 'byte_size INTEGER'],
+    ['content_md5', 'content_md5 TEXT'],
+  ]) {
+    if (!orderFileColumns.some(column => column.name === name)) db.exec(`ALTER TABLE order_files ADD COLUMN ${ddl}`)
+  }
+  db.exec(`CREATE INDEX IF NOT EXISTS order_files_drive ON order_files(drive_file_id) WHERE drive_file_id IS NOT NULL`)
+  const insertFile = db.prepare(`INSERT INTO order_files (id, order_id, role, name, type, contents, position, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
   const insertEvent = db.prepare('INSERT INTO order_events (order_id, kind, detail, created_at) VALUES (?, ?, ?, ?)')
   const countToday = db.prepare('SELECT count(*) AS total FROM orders WHERE created_at >= ?')
   const numberTaken = db.prepare('SELECT 1 FROM orders WHERE number = ?')
@@ -299,14 +310,17 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
   const allOrders = db.prepare('SELECT * FROM orders ORDER BY created_at ASC')
   const readOrder = db.prepare('SELECT * FROM orders WHERE id = ?')
   const readByToken = db.prepare('SELECT * FROM orders WHERE access_token = ?')
-  const filesFor = db.prepare(`SELECT id, order_id, role, name, type, length(contents) AS size, position, created_at
-    FROM order_files WHERE order_id = ? ORDER BY role, position, created_at`)
+  const fileListColumns = `id, order_id, role, name, type,
+    CASE WHEN length(contents) > 0 THEN length(contents) ELSE COALESCE(byte_size, 0) END AS size,
+    position, created_at`
+  const filesFor = db.prepare(`SELECT ${fileListColumns} FROM order_files WHERE order_id = ? ORDER BY role, position, created_at`)
   const filesForMany = orderIds => orderIds.length
-    ? db.prepare(`SELECT id, order_id, role, name, type, length(contents) AS size, position, created_at
+    ? db.prepare(`SELECT ${fileListColumns}
         FROM order_files WHERE order_id IN (${orderIds.map(() => '?').join(',')}) ORDER BY role, position, created_at`).all(...orderIds)
     : []
   const eventsFor = db.prepare('SELECT kind, detail, created_at FROM order_events WHERE order_id = ? ORDER BY id')
-  const fileInfo = db.prepare('SELECT name, type, length(contents) AS size FROM order_files WHERE id = ? AND order_id = ?')
+  const fileInfo = db.prepare(`SELECT name, type, length(contents) AS size, drive_file_id, byte_size
+    FROM order_files WHERE id = ? AND order_id = ?`)
   const fileBytes = db.prepare('SELECT substr(contents, ?, ?) AS bytes FROM order_files WHERE id = ?')
   const updateStatus = db.prepare(`UPDATE orders SET status = ?, revision_count = ?, files_purge_at = ?, failure_note = ?, updated_at = ? WHERE id = ?`)
   const chooseDraft = db.prepare(`UPDATE orders SET status = 'producing', selected_draft_id = ?, updated_at = ? WHERE id = ?`)
@@ -336,6 +350,12 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     SELECT 1 FROM media WHERE (media.source_kind = '${mediaSources.orderFile}' AND media.source_id = order_files.id)
       OR media.local_file_id = order_files.id)`)
   const deleteOrderFileById = db.prepare('DELETE FROM order_files WHERE id = ?')
+  const driveOfFile = db.prepare('SELECT drive_file_id FROM order_files WHERE id = ?')
+  const driveOfOrderFile = db.prepare('SELECT drive_file_id FROM order_files WHERE id = ? AND order_id = ?')
+  const unreferencedDriveFiles = db.prepare(`SELECT drive_file_id FROM order_files
+    WHERE order_id = ? AND drive_file_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM media WHERE (media.source_kind = '${mediaSources.orderFile}' AND media.source_id = order_files.id)
+        OR media.local_file_id = order_files.id)`)
   const countOrderFiles = db.prepare('SELECT count(*) AS total FROM order_files WHERE order_id = ?')
   const fileRetentionState = db.prepare('SELECT files_purge_at, files_purged_at FROM orders WHERE id = ?')
   const markFilesPurged = db.prepare('UPDATE orders SET files_purged_at = ? WHERE id = ?')
@@ -405,16 +425,23 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     insertEvent.run(orderId, 'files_purged', null, now)
   }
 
+  function removeStoredFile(fileId, orderId) {
+    const row = orderId ? driveOfOrderFile.get(fileId, orderId) : driveOfFile.get(fileId)
+    if (row?.drive_file_id) queueDriveRetire(db, row.drive_file_id)
+    if (orderId) deleteOrderFile.run(fileId, orderId)
+    else deleteOrderFileById.run(fileId)
+  }
+
   function releaseLinkedFiles(invitationId) {
     for (const row of invitationDriveFiles.all(invitationId)) queueDriveRetire(db, row.source_id)
     const sources = linkedSources.all(invitationId).map(row => row.source_id)
     const locals = db.prepare(`SELECT local_file_id FROM media WHERE owner = ? AND local_file_id IS NOT NULL`).all(invitationId)
     deleteMedia.run(invitationId)
     for (const sourceId of sources) {
-      if (!fileInUse.get(sourceId, sourceId)) deleteOrderFileById.run(sourceId)
+      if (!fileInUse.get(sourceId, sourceId)) removeStoredFile(sourceId)
     }
     for (const row of locals) {
-      if (row.local_file_id && !fileInUse.get(row.local_file_id, row.local_file_id)) deleteOrderFileById.run(row.local_file_id)
+      if (row.local_file_id && !fileInUse.get(row.local_file_id, row.local_file_id)) removeStoredFile(row.local_file_id)
     }
   }
 
@@ -423,6 +450,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     lastSweep = now
     const today = seoulDate(new Date(now))
     for (const order of expiredFiles.all(now)) {
+      for (const row of unreferencedDriveFiles.all(order.id)) queueDriveRetire(db, row.drive_file_id)
       deleteUnreferencedFiles.run(order.id)
       finishFilePurge(order.id, now)
     }
@@ -572,6 +600,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
       db.exec('ROLLBACK')
       throw error
     }
+    await mirrorCustomerPhotos(id, number)
     const recorded = (successes.get(ip) || []).filter(time => Date.now() - time < hourMs)
     recorded.push(Date.now())
     successes.set(ip, recorded)
@@ -595,6 +624,19 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
       statusPath,
       draftEmailEnabled: canSendMail(),
     })
+  }
+
+  async function mirrorCustomerPhotos(orderId, orderNumber) {
+    if (!drive?.putPhoto) return
+    try {
+      const rows = db.prepare(`SELECT id, name, type, length(contents) AS size FROM order_files
+        WHERE order_id = ? AND ${customerPhotoSql}`).all(orderId)
+      for (const row of rows) {
+        await storeCustomerPhotoOnDrive({ db, drive, file: row, orderNumber })
+      }
+    } catch (error) {
+      console.error('고객 사진을 드라이브에 올리지 못했습니다. 서버 파일을 그대로 둡니다.')
+    }
   }
 
   function storeFiles(orderId, role, files, now) {
@@ -766,7 +808,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     db.exec('BEGIN IMMEDIATE')
     try {
       for (const existing of filesWithRole.all(id, role)) {
-        if (!fileInUse.get(existing.id, existing.id)) deleteOrderFile.run(existing.id, id)
+        if (!fileInUse.get(existing.id, existing.id)) removeStoredFile(existing.id, id)
       }
       insertFile.run(fileId, id, role, safeName(entry.name), type, bytes, 0, now)
       insertEvent.run(id, 'file', role, now)
@@ -778,15 +820,44 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     await detail(req, res, id)
   }
 
-  function downloadFile(req, res, orderId, fileId) {
+  function byteBounds(header, size) {
+    const range = /^bytes=(\d*)-(\d*)$/.exec(header || '')
+    if (!range) return { start: 0, end: Math.max(0, size - 1) }
+    const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]))
+    const end = range[1] && range[2] ? Math.min(size - 1, Number(range[2])) : size - 1
+    if (start >= size || end < start) return { unsatisfiable: true }
+    return { start, end }
+  }
+
+  async function downloadFile(req, res, orderId, fileId) {
     const info = fileInfo.get(fileId, orderId)
     if (!info) return json(res, 404, { error: '파일을 찾을 수 없습니다.' })
     const download = new URL(req.url, 'http://localhost').searchParams.has('download')
-    return sendRange(req, res, info.type, info.size, {
+    const headers = {
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
       'Content-Disposition': contentDisposition(info.name, download),
-    }, (start, end) => res.end(fileBytes.get(start + 1, end - start + 1, fileId).bytes))
+    }
+    if (info.size > 0) {
+      return sendRange(req, res, info.type, info.size, headers, (start, end) => res.end(fileBytes.get(start + 1, end - start + 1, fileId).bytes))
+    }
+    if (info.drive_file_id && info.byte_size > 0) {
+      if (!drive) return json(res, 503, { error: '사진을 불러오지 못했습니다.' })
+      const bounds = byteBounds(req.headers.range, info.byte_size)
+      if (bounds.unsatisfiable) {
+        res.writeHead(416, { 'Content-Range': `bytes */${info.byte_size}` })
+        return res.end()
+      }
+      try {
+        const bytes = await drive.readRange(info.drive_file_id, bounds.start, bounds.end)
+        if (!bytes || bytes.length !== bounds.end - bounds.start + 1) throw new Error('short drive read')
+        return sendRange(req, res, info.type, info.byte_size, headers, () => res.end(bytes))
+      } catch (error) {
+        console.error('드라이브 사진을 읽지 못했습니다. 서버 사본이 없습니다.')
+        return json(res, 503, { error: '사진을 불러오지 못했습니다.' })
+      }
+    }
+    return sendRange(req, res, info.type, info.size, headers, (start, end) => res.end(fileBytes.get(start + 1, end - start + 1, fileId).bytes))
   }
 
   async function downloadPhotos(res, id) {
@@ -794,11 +865,10 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     const snapshot = new DatabaseSync(databasePath, { readOnly: true })
     try {
       snapshot.exec('BEGIN')
-      const rows = snapshot.prepare(`SELECT role, name, type, length(contents) AS size, position FROM order_files
-        WHERE order_id = ? AND role IN ('groom-face', 'bride-face', 'gallery') ORDER BY role, position`).all(id)
+      const rows = snapshot.prepare(`SELECT id, role, name, type, length(contents) AS local_size, byte_size, drive_file_id, position
+        FROM order_files WHERE order_id = ? AND role IN ('groom-face', 'bride-face', 'gallery') ORDER BY role, position`).all(id)
       if (!rows.length) return json(res, 404, { error: '고객이 올린 사진이 없거나 보관 기간이 지나 삭제되었습니다.' })
-      const read = snapshot.prepare(`SELECT substr(contents, ?, ?) AS bytes FROM order_files
-        WHERE order_id = ? AND role = ? AND position = ?`)
+      const read = snapshot.prepare(`SELECT substr(contents, ?, ?) AS bytes FROM order_files WHERE id = ?`)
       const used = new Map()
       const files = rows.map(row => {
         const extension = extensions.get(row.type) || 'bin'
@@ -806,9 +876,15 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
         const count = used.get(stem) || 0
         used.set(stem, count + 1)
         const filename = 'photos/' + stem + (count ? '-' + count : '') + '.' + extension
-        return { name: filename, size: row.size, *chunks() {
-          for (let offset = 0; offset < row.size; offset += 1024 * 1024) {
-            yield read.get(offset + 1, Math.min(1024 * 1024, row.size - offset), id, row.role, row.position).bytes
+        const size = row.local_size > 0 ? row.local_size : (row.drive_file_id && row.byte_size > 0 ? row.byte_size : row.local_size)
+        return { name: filename, size, async *chunks() {
+          for (let offset = 0; offset < size; offset += 1024 * 1024) {
+            const length = Math.min(1024 * 1024, size - offset)
+            if (row.local_size > 0) yield read.get(offset + 1, length, row.id).bytes
+            else {
+              if (!drive) throw new OrderError(503, '사진을 불러오지 못했습니다.')
+              yield await drive.readRange(row.drive_file_id, offset, offset + length - 1)
+            }
           }
         } }
       })
@@ -1254,7 +1330,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     let movedToSelection = false
     db.exec('BEGIN IMMEDIATE')
     try {
-      if (replace) deleteOrderFile.run(replace, id)
+      if (replace) removeStoredFile(replace, id)
       insertFile.run(fileId, id, 'character-draft', safeName(entry.name), type, bytes, position, now)
       const count = filesFor.all(id).filter(file => file.role === 'character-draft').length
       if (count >= 2 && ['payment_confirmed', 'generating_drafts'].includes(order.status)) {
@@ -1462,6 +1538,17 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     json(res, 200, { configured: true, ...result })
   }
 
+  async function movePhotosToDrive(req, res) {
+    if (!sameSite(req)) throw new OrderError(403, '관리자 화면에서 실행해 주세요.')
+    if (!drive?.putPhoto) {
+      throw new OrderError(409, '드라이브가 설정되지 않았습니다. ORDER_DRIVE_CLIENT_ID, ORDER_DRIVE_CLIENT_SECRET, ORDER_DRIVE_REFRESH_TOKEN을 넣은 뒤 다시 실행하세요.')
+    }
+    const limit = Number(new URL(req.url, 'http://localhost').searchParams.get('limit') || 1)
+    const result = await migrateCustomerPhotos({ db, drive, limit })
+    await flushDriveRetire(db, drive)
+    json(res, 200, { configured: true, ...result })
+  }
+
   return async (req, res, path) => {
     try {
       const card = /^\/api\/orders\/(?:access\/([a-f0-9]{32})\/)?card\/(start|verify)$/.exec(path)
@@ -1511,6 +1598,10 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
         await moveVideosToDrive(req, res)
         return true
       }
+      if (path === '/api/admin/orders/drive-photos' && req.method === 'POST') {
+        await movePhotosToDrive(req, res)
+        return true
+      }
       if (path === '/api/admin/orders' && req.method === 'GET') {
         await list(req, res)
         return true
@@ -1527,7 +1618,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
       }
       const file = filePath.exec(path)
       if (file && req.method === 'GET') {
-        downloadFile(req, res, file[1], file[2])
+        await downloadFile(req, res, file[1], file[2])
         return true
       }
       const order = orderPath.exec(path)

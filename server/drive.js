@@ -1,5 +1,6 @@
 const tokenUrl = 'https://oauth2.googleapis.com/token'
 const folderName = '무비데이 청첩장 영상'
+const photoFolderName = '고객 사진'
 const folderType = 'application/vnd.google-apps.folder'
 const chunkBytes = 8 * 1024 * 1024
 
@@ -90,6 +91,22 @@ export function createDriveClient(config, fetchImpl = globalThis.fetch) {
     return body.files || []
   }
 
+  async function createFolder(name, parentId) {
+    const url = new URL('https://www.googleapis.com/drive/v3/files')
+    url.searchParams.set('supportsAllDrives', 'true')
+    const response = await api(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name,
+        mimeType: folderType,
+        ...(parentId ? { parents: [parentId] } : {}),
+      }),
+    })
+    if (!response.ok) await readError(response)
+    return (await response.json()).id
+  }
+
   async function ensureFolder() {
     if (folderId) return folderId
     const existing = await listFiles(`name = '${escapeQuery(folderName)}' and mimeType = '${folderType}' and trashed = false`)
@@ -97,16 +114,25 @@ export function createDriveClient(config, fetchImpl = globalThis.fetch) {
       folderId = existing[0].id
       return folderId
     }
-    const url = new URL('https://www.googleapis.com/drive/v3/files')
-    url.searchParams.set('supportsAllDrives', 'true')
-    const response = await api(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: folderName, mimeType: folderType }),
-    })
-    if (!response.ok) await readError(response)
-    folderId = (await response.json()).id
+    folderId = await createFolder(folderName)
     return folderId
+  }
+
+  const childFolders = new Map()
+  const childPending = new Map()
+
+  function ensureChild(parentId, name) {
+    const key = parentId + '\n' + name
+    if (childFolders.has(key)) return childFolders.get(key)
+    if (childPending.has(key)) return childPending.get(key)
+    const pending = (async () => {
+      const existing = await listFiles(`name = '${escapeQuery(name)}' and mimeType = '${folderType}' and '${escapeQuery(parentId)}' in parents and trashed = false`)
+      const id = existing.length ? existing[0].id : await createFolder(name, parentId)
+      childFolders.set(key, id)
+      return id
+    })().finally(() => childPending.delete(key))
+    childPending.set(key, pending)
+    return pending
   }
 
   function propertyQuery(key, value) {
@@ -117,24 +143,21 @@ export function createDriveClient(config, fetchImpl = globalThis.fetch) {
     return file && Number(file.size) === size && file.md5Checksum === md5
   }
 
-  async function findVerified({ invitationMediaId, orderFileId, size, md5 }) {
+  async function findVerified({ invitationMediaId, orderFileId, size, md5, mismatchMessage }) {
     const found = []
     if (invitationMediaId) found.push(...await listFiles(propertyQuery('invitationMediaId', invitationMediaId)))
     if (!found.length && orderFileId) found.push(...await listFiles(propertyQuery('orderFileId', orderFileId)))
     const match = found.find(file => matches(file, size, md5))
     if (match) return match
     if (found.length) {
-      const error = new Error('드라이브에 있는 영상이 서버 파일과 다릅니다.')
+      const error = new Error(mismatchMessage)
       error.code = 'mismatch'
       throw error
     }
     return null
   }
 
-  async function putVideo({ invitationMediaId, orderFileId, name, mimeType, size, md5, read }) {
-    const existing = await findVerified({ invitationMediaId, orderFileId, size, md5 })
-    if (existing) return { id: existing.id, size, md5, reused: true }
-    const parent = await ensureFolder()
+  async function uploadPrivate({ parents, appProperties, name, mimeType, size, md5, read, mismatchMessage }) {
     const start = new URL('https://www.googleapis.com/upload/drive/v3/files')
     start.searchParams.set('uploadType', 'resumable')
     start.searchParams.set('supportsAllDrives', 'true')
@@ -146,15 +169,7 @@ export function createDriveClient(config, fetchImpl = globalThis.fetch) {
         'X-Upload-Content-Type': mimeType,
         'X-Upload-Content-Length': String(size),
       },
-      body: JSON.stringify({
-        name: name || 'invitation.mp4',
-        mimeType,
-        parents: [parent],
-        appProperties: {
-          ...(invitationMediaId ? { invitationMediaId } : {}),
-          ...(orderFileId ? { orderFileId } : {}),
-        },
-      }),
+      body: JSON.stringify({ name, mimeType, parents, appProperties }),
     })
     if (!session.ok) await readError(session)
     const location = session.headers.get('location')
@@ -182,11 +197,56 @@ export function createDriveClient(config, fetchImpl = globalThis.fetch) {
       }
     }
     if (!matches(uploaded, size, md5)) {
-      const error = new Error('드라이브에 올린 영상이 서버 파일과 다릅니다.')
+      const error = new Error(mismatchMessage)
       error.code = 'mismatch'
       throw error
     }
     return { id: uploaded.id, size, md5, reused: false }
+  }
+
+  async function putVideo({ invitationMediaId, orderFileId, name, mimeType, size, md5, read }) {
+    const mismatchMessage = '드라이브에 있는 영상이 서버 파일과 다릅니다.'
+    const existing = await findVerified({ invitationMediaId, orderFileId, size, md5, mismatchMessage })
+    if (existing) return { id: existing.id, size, md5, reused: true }
+    const parent = await ensureFolder()
+    const placed = await uploadPrivate({
+      parents: [parent],
+      appProperties: {
+        ...(invitationMediaId ? { invitationMediaId } : {}),
+        ...(orderFileId ? { orderFileId } : {}),
+      },
+      name: name || 'invitation.mp4',
+      mimeType,
+      size,
+      md5,
+      read,
+      mismatchMessage: '드라이브에 올린 영상이 서버 파일과 다릅니다.',
+    })
+    return placed
+  }
+
+  async function putPhoto({ invitationMediaId, orderFileId, orderFolder, name, mimeType, size, md5, read }) {
+    const mismatchMessage = '드라이브에 있는 사진이 서버 파일과 다릅니다.'
+    const existing = await findVerified({ invitationMediaId, orderFileId, size, md5, mismatchMessage })
+    if (existing) return { id: existing.id, size, md5, reused: true }
+    const root = await ensureFolder()
+    const photos = await ensureChild(root, photoFolderName)
+    const folder = String(orderFolder || '').replace(/[\\/]/g, '').trim().slice(0, 80) || 'order'
+    const parent = await ensureChild(photos, folder)
+    return uploadPrivate({
+      parents: [parent],
+      appProperties: {
+        kind: 'customer-photo',
+        ...(invitationMediaId ? { invitationMediaId } : {}),
+        ...(orderFileId ? { orderFileId } : {}),
+      },
+      name: name || 'photo',
+      mimeType,
+      size,
+      md5,
+      read,
+      mismatchMessage: '드라이브에 올린 사진이 서버 파일과 다릅니다.',
+    })
   }
 
   async function readRange(fileId, start, end) {
@@ -207,7 +267,7 @@ export function createDriveClient(config, fetchImpl = globalThis.fetch) {
     if (!response.ok && response.status !== 404) await readError(response)
   }
 
-  return { putVideo, readRange, remove }
+  return { putVideo, putPhoto, readRange, remove }
 }
 
 export function ensureDriveQueue(db) {
@@ -224,9 +284,10 @@ export async function flushDriveRetire(db, drive) {
   const rows = db.prepare('SELECT file_id FROM drive_retire').all()
   if (!rows.length) return
   const used = db.prepare(`SELECT 1 FROM media WHERE source_kind = 'drive' AND source_id = ? LIMIT 1`)
+  const usedByOrder = db.prepare('SELECT 1 FROM order_files WHERE drive_file_id = ? LIMIT 1')
   const done = db.prepare('DELETE FROM drive_retire WHERE file_id = ?')
   for (const row of rows) {
-    if (used.get(row.file_id)) {
+    if (used.get(row.file_id) || usedByOrder.get(row.file_id)) {
       done.run(row.file_id)
       continue
     }
@@ -234,7 +295,7 @@ export async function flushDriveRetire(db, drive) {
       await drive.remove(row.file_id)
       done.run(row.file_id)
     } catch (error) {
-      console.error('드라이브 영상을 아직 지우지 못했습니다. 다음 요청에서 다시 시도합니다.')
+      console.error('드라이브 파일을 아직 지우지 못했습니다. 다음 요청에서 다시 시도합니다.')
     }
   }
 }

@@ -1,5 +1,6 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { validatedAccounts } from './guestbook.js'
+import { storeCouplePhotoOnDrive } from './photo-drive.js'
 import { customerImageBytes, galleryPhotoLimit } from '../src/order-shared.js'
 
 const hourMs = 60 * 60 * 1000
@@ -63,7 +64,7 @@ function referencedMedia(data) {
   return [...(data.photos || []).map(photo => photo.id), ...extra.map(field => data[field]?.id)].filter(Boolean)
 }
 
-export function coupleEditRoutes({ db, json, record, upsert, insertMedia, removeMedia, mediaList }) {
+export function coupleEditRoutes({ db, json, record, upsert, insertMedia, removeMedia, mediaList, drive = null }) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS invitation_edits (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -74,6 +75,7 @@ export function coupleEditRoutes({ db, json, record, upsert, insertMedia, remove
     CREATE INDEX IF NOT EXISTS invitation_edits_invitation ON invitation_edits(invitation, id DESC);
   `)
   const keyFor = db.prepare('SELECT key FROM guestbook_access WHERE invitation = ?')
+  const orderNumberFor = db.prepare('SELECT number FROM orders WHERE invitation_id = ?')
   const addEdit = db.prepare('INSERT INTO invitation_edits (invitation, section, created) VALUES (?, ?, ?)')
   const recentEdits = db.prepare('SELECT section, created FROM invitation_edits WHERE invitation = ? ORDER BY id DESC LIMIT 20')
   const pathPattern = /^\/api\/invitations\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/edit(?:\/(greeting|accounts|venue|photos))?$/
@@ -194,6 +196,7 @@ export function coupleEditRoutes({ db, json, record, upsert, insertMedia, remove
       }
       const incoming = []
       const added = []
+      const stored = []
       for (const entry of form.getAll('photos')) {
         if (!entry || typeof entry === 'string') continue
         if (entry.size > customerImageBytes) return json(res, 400, { error: '사진은 한 장에 8MB 이하로 올려 주세요.' })
@@ -203,6 +206,7 @@ export function coupleEditRoutes({ db, json, record, upsert, insertMedia, remove
         const media = { id: randomUUID(), name: safeName(entry.name) }
         incoming.push([media.id, id, type, bytes])
         added.push(media)
+        stored.push({ id: media.id, owner: id, name: media.name, type, bytes })
       }
       const photos = [...order.map(item => known.get(item)), ...added]
       if (photos.length > galleryPhotoLimit) return json(res, 400, { error: '사진은 최대 20장까지입니다.' })
@@ -211,6 +215,10 @@ export function coupleEditRoutes({ db, json, record, upsert, insertMedia, remove
       data.photos = photos
       data.photoPositions = photos.map(photo => positions.get(photo.id) || [50, 50])
       persist(id, data, 'photos', now)
+      if (drive?.putPhoto && stored.length) {
+        const orderFolder = orderNumberFor.get(id)?.number || id
+        for (const photo of stored) await storeCouplePhotoOnDrive({ db, drive, photo, orderFolder })
+      }
       return json(res, 200, view(publishedOf(id), id))
     }
     return json(res, 404, { error: '수정할 항목을 확인해 주세요.' })
