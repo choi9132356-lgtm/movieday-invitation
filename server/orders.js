@@ -13,6 +13,7 @@ import {
   generatedImageRoles, generatedVideoBytes, generatedVideoRoles, optionalText, orderBodyBytes,
   orderStatuses, pageRetentionMonths, productionTimeNotice, roleLabels, seoulDate, seoulMidnight, statusHint, statusLabel, textLimits,
 } from '../src/order-shared.js'
+import { mediaSources } from './media-store.js'
 import { zipEntries } from './zip.js'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -311,7 +312,8 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     ON CONFLICT(id) DO UPDATE SET draft = excluded.draft, published = excluded.published, updated = excluded.updated`)
   const markNotified = db.prepare('UPDATE orders SET customer_notified_at = ?, updated_at = ? WHERE id = ?')
   const linkInvitation = db.prepare('UPDATE orders SET invitation_id = ?, updated_at = ? WHERE id = ?')
-  const copyMedia = db.prepare('INSERT INTO media (id, owner, type, contents) SELECT ?, ?, type, contents FROM order_files WHERE id = ?')
+  const linkMedia = db.prepare(`INSERT INTO media (id, owner, type, contents, source_kind, source_id)
+    SELECT ?, ?, type, zeroblob(0), '${mediaSources.orderFile}', id FROM order_files WHERE id = ?`)
   const insertInvitation = db.prepare('INSERT INTO invitations (id, draft, published, updated) VALUES (?, ?, NULL, ?)')
   const invitationRow = db.prepare('SELECT id, published FROM invitations WHERE id = ?')
   const rememberDeletion = db.prepare('INSERT OR IGNORE INTO deleted_invitations (id) VALUES (?)')
@@ -322,8 +324,16 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
   const accessKey = db.prepare('SELECT key FROM guestbook_access WHERE invitation = ?')
   const addAccess = db.prepare('INSERT OR IGNORE INTO guestbook_access (invitation, key) VALUES (?, ?)')
   const expiredFiles = db.prepare(`SELECT id FROM orders WHERE files_purge_at IS NOT NULL AND files_purge_at <= ? AND files_purged_at IS NULL`)
-  const deleteOrderFiles = db.prepare('DELETE FROM order_files WHERE order_id = ?')
+  const deleteUnreferencedFiles = db.prepare(`DELETE FROM order_files WHERE order_id = ? AND NOT EXISTS (
+    SELECT 1 FROM media WHERE media.source_kind = '${mediaSources.orderFile}' AND media.source_id = order_files.id)`)
+  const deleteOrderFileById = db.prepare('DELETE FROM order_files WHERE id = ?')
+  const countOrderFiles = db.prepare('SELECT count(*) AS total FROM order_files WHERE order_id = ?')
+  const fileRetentionState = db.prepare('SELECT files_purge_at, files_purged_at FROM orders WHERE id = ?')
   const markFilesPurged = db.prepare('UPDATE orders SET files_purged_at = ? WHERE id = ?')
+  const linkedSources = db.prepare(`SELECT source_id FROM media WHERE owner = ? AND source_kind = '${mediaSources.orderFile}' AND source_id IS NOT NULL`)
+  const fileInUse = db.prepare(`SELECT 1 FROM media WHERE source_kind = '${mediaSources.orderFile}' AND source_id = ? LIMIT 1`)
+  const filesWithRole = db.prepare('SELECT id FROM order_files WHERE order_id = ? AND role = ?')
+  const deleteOrderFile = db.prepare('DELETE FROM order_files WHERE id = ? AND order_id = ?')
   const completedPages = db.prepare(`SELECT id, invitation_id, wedding_date FROM orders
     WHERE status = 'completed' AND invitation_id IS NOT NULL AND page_purged_at IS NULL`)
   const markPagePurged = db.prepare('UPDATE orders SET page_purged_at = ? WHERE id = ?')
@@ -376,24 +386,40 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     return { ...summary, payload: JSON.parse(order.payload), consents: JSON.parse(order.consents), events }
   }
 
+  function finishFilePurge(orderId, now) {
+    const state = fileRetentionState.get(orderId)
+    if (!state?.files_purge_at || state.files_purged_at || state.files_purge_at > now) return
+    if (countOrderFiles.get(orderId).total !== 0) return
+    markFilesPurged.run(now, orderId)
+    insertEvent.run(orderId, 'files_purged', null, now)
+  }
+
+  function releaseLinkedFiles(invitationId) {
+    const sources = linkedSources.all(invitationId).map(row => row.source_id)
+    deleteMedia.run(invitationId)
+    for (const sourceId of sources) {
+      if (!fileInUse.get(sourceId)) deleteOrderFileById.run(sourceId)
+    }
+  }
+
   function sweep(now) {
     if (now - lastSweep < 10 * 60 * 1000) return
     lastSweep = now
     const today = seoulDate(new Date(now))
     for (const order of expiredFiles.all(now)) {
-      deleteOrderFiles.run(order.id)
-      markFilesPurged.run(now, order.id)
-      insertEvent.run(order.id, 'files_purged', null, now)
+      deleteUnreferencedFiles.run(order.id)
+      finishFilePurge(order.id, now)
     }
     for (const order of completedPages.all()) {
       if (!/^\d{4}-\d\d-\d\d$/.test(order.wedding_date || '')) continue
       if (addMonths(order.wedding_date, pageRetentionMonths) >= today) continue
       if (deleteInvitation.run(order.invitation_id).changes) rememberDeletion.run(order.invitation_id)
-      deleteMedia.run(order.invitation_id)
+      releaseLinkedFiles(order.invitation_id)
       deleteComments.run(order.invitation_id)
       deleteAccess.run(order.invitation_id)
       markPagePurged.run(now, order.id)
       insertEvent.run(order.id, 'page_purged', order.invitation_id, now)
+      finishFilePurge(order.id, now)
     }
   }
 
@@ -722,7 +748,9 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     const fileId = randomUUID()
     db.exec('BEGIN IMMEDIATE')
     try {
-      db.prepare('DELETE FROM order_files WHERE order_id = ? AND role = ?').run(id, role)
+      for (const existing of filesWithRole.all(id, role)) {
+        if (!fileInUse.get(existing.id)) deleteOrderFile.run(existing.id, id)
+      }
       insertFile.run(fileId, id, role, safeName(entry.name), type, bytes, 0, now)
       insertEvent.run(id, 'file', role, now)
       db.exec('COMMIT')
@@ -779,13 +807,15 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
   }
 
   function oneFile(orderId, role) {
-    return db.prepare(`SELECT id, name FROM order_files WHERE order_id = ? AND role = ? ORDER BY created_at DESC LIMIT 1`).get(orderId, role)
+    return db.prepare(`SELECT id, name FROM order_files WHERE order_id = ? AND role = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`).get(orderId, role)
   }
 
-  function copyFile(orderId, file, invitationId) {
+  function linkFile(file, invitationId) {
     if (!file) return null
     const mediaId = randomUUID()
-    copyMedia.run(mediaId, invitationId, file.id)
+    if (!linkMedia.run(mediaId, invitationId, file.id).changes) {
+      throw new OrderError(409, '청첩장에 연결할 파일을 찾지 못했습니다.')
+    }
     return { id: mediaId, name: file.name }
   }
 
@@ -824,19 +854,19 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     }
     db.exec('BEGIN IMMEDIATE')
     try {
-      draft.photos = gallery.map(file => copyFile(id, file, invitationId))
+      draft.photos = gallery.map(file => linkFile(file, invitationId))
       draft.photoPositions = draft.photos.map(() => [50, 50])
-      draft.cover = copyFile(id, oneFile(id, 'main'), invitationId)
-      draft.ending = copyFile(id, oneFile(id, 'ending'), invitationId)
-      draft.mapPin = copyFile(id, oneFile(id, 'map-pin'), invitationId)
-      draft.groomPortrait = copyFile(id, oneFile(id, 'groom-portrait'), invitationId)
-      draft.bridePortrait = copyFile(id, oneFile(id, 'bride-portrait'), invitationId)
-      draft.video = copyFile(id, oneFile(id, 'assembled-video') || oneFile(id, 'invitation-video'), invitationId)
-      draft.videoPoster = copyFile(id, poster, invitationId)
-      draft.groomProfileVideo = copyFile(id, oneFile(id, 'groom-video'), invitationId)
-      draft.brideProfileVideo = copyFile(id, oneFile(id, 'bride-video'), invitationId)
-      draft.groomProfileImage = copyFile(id, oneFile(id, 'groom-card'), invitationId)
-      draft.brideProfileImage = copyFile(id, oneFile(id, 'bride-card'), invitationId)
+      draft.cover = linkFile(oneFile(id, 'main'), invitationId)
+      draft.ending = linkFile(oneFile(id, 'ending'), invitationId)
+      draft.mapPin = linkFile(oneFile(id, 'map-pin'), invitationId)
+      draft.groomPortrait = linkFile(oneFile(id, 'groom-portrait'), invitationId)
+      draft.bridePortrait = linkFile(oneFile(id, 'bride-portrait'), invitationId)
+      draft.video = linkFile(oneFile(id, 'assembled-video') || oneFile(id, 'invitation-video'), invitationId)
+      draft.videoPoster = linkFile(poster, invitationId)
+      draft.groomProfileVideo = linkFile(oneFile(id, 'groom-video'), invitationId)
+      draft.brideProfileVideo = linkFile(oneFile(id, 'bride-video'), invitationId)
+      draft.groomProfileImage = linkFile(oneFile(id, 'groom-card'), invitationId)
+      draft.brideProfileImage = linkFile(oneFile(id, 'bride-card'), invitationId)
       for (const field of optionalText) if (draft[field] === undefined) draft[field] = ''
       insertInvitation.run(invitationId, JSON.stringify(draft), now)
       linkInvitation.run(invitationId, now, id)
@@ -1127,13 +1157,14 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     const existing = filesFor.all(id).filter(file => file.role === 'character-draft')
     if (!replace && existing.length >= 2) throw new OrderError(409, '시안은 2장까지입니다. 바꾸려면 replace에 기존 시안 id를 넣어 주세요.')
     if (replace && !existing.some(file => file.id === replace)) throw new OrderError(404, '바꿀 시안을 찾을 수 없습니다.')
+    if (replace && fileInUse.get(replace)) throw new OrderError(409, '청첩장에 연결된 파일은 여기서 바꿀 수 없습니다.')
     const now = Date.now()
     const fileId = randomUUID()
     const position = replace ? existing.find(file => file.id === replace).position : existing.length
     let movedToSelection = false
     db.exec('BEGIN IMMEDIATE')
     try {
-      if (replace) db.prepare('DELETE FROM order_files WHERE id = ? AND order_id = ?').run(replace, id)
+      if (replace) deleteOrderFile.run(replace, id)
       insertFile.run(fileId, id, 'character-draft', safeName(entry.name), type, bytes, position, now)
       const count = filesFor.all(id).filter(file => file.role === 'character-draft').length
       if (count >= 2 && ['payment_confirmed', 'generating_drafts'].includes(order.status)) {
@@ -1222,19 +1253,19 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     db.exec('BEGIN IMMEDIATE')
     try {
       if (alive) deleteMedia.run(invitationId)
-      draft.photos = gallery.map(file => copyFile(id, file, invitationId))
+      draft.photos = gallery.map(file => linkFile(file, invitationId))
       draft.photoPositions = draft.photos.map(() => [50, 50])
-      draft.cover = copyFile(id, cover, invitationId)
-      draft.video = copyFile(id, video, invitationId)
-      draft.videoPoster = copyFile(id, poster, invitationId)
-      draft.groomProfileImage = copyFile(id, groomCard, invitationId)
-      draft.brideProfileImage = copyFile(id, brideCard, invitationId)
-      draft.groomPortrait = copyFile(id, asset(id, 'groom-portrait'), invitationId)
-      draft.bridePortrait = copyFile(id, asset(id, 'bride-portrait'), invitationId)
-      draft.ending = copyFile(id, asset(id, 'ending'), invitationId)
-      draft.mapPin = copyFile(id, asset(id, 'map-pin'), invitationId)
-      draft.groomProfileVideo = copyFile(id, asset(id, 'groom-video'), invitationId)
-      draft.brideProfileVideo = copyFile(id, asset(id, 'bride-video'), invitationId)
+      draft.cover = linkFile(cover, invitationId)
+      draft.video = linkFile(video, invitationId)
+      draft.videoPoster = linkFile(poster, invitationId)
+      draft.groomProfileImage = linkFile(groomCard, invitationId)
+      draft.brideProfileImage = linkFile(brideCard, invitationId)
+      draft.groomPortrait = linkFile(asset(id, 'groom-portrait'), invitationId)
+      draft.bridePortrait = linkFile(asset(id, 'bride-portrait'), invitationId)
+      draft.ending = linkFile(asset(id, 'ending'), invitationId)
+      draft.mapPin = linkFile(asset(id, 'map-pin'), invitationId)
+      draft.groomProfileVideo = linkFile(asset(id, 'groom-video'), invitationId)
+      draft.brideProfileVideo = linkFile(asset(id, 'bride-video'), invitationId)
       const serialized = JSON.stringify(draft)
       writeInvitation.run(invitationId, serialized, serialized, now)
       linkInvitation.run(invitationId, now, id)

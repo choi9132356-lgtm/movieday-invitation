@@ -10,6 +10,7 @@ import { orderRoutes } from './orders.js'
 import { activeTransport } from './mail.js'
 import { createGmailRoutes, runWithMailDirectory, useMailDirectory } from './gmail.js'
 import { coupleEditRoutes } from './couple-edit.js'
+import { ensureMediaStorage, openMedia } from './media-store.js'
 import { compileProfile } from '../src/order-shared.js'
 
 const idPattern = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
@@ -46,6 +47,9 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
     CREATE TABLE IF NOT EXISTS invitations (id TEXT PRIMARY KEY, draft TEXT NOT NULL, published TEXT, updated INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS media (id TEXT PRIMARY KEY, owner TEXT NOT NULL, type TEXT NOT NULL, contents BLOB NOT NULL);
     CREATE INDEX IF NOT EXISTS media_owner ON media(owner);
+  `)
+  ensureMediaStorage(db)
+  db.exec(`
     CREATE TABLE IF NOT EXISTS deleted_invitations (id TEXT PRIMARY KEY);
   `)
   db.prepare(`UPDATE invitations SET
@@ -65,9 +69,8 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
   const upsert = db.prepare(`INSERT INTO invitations VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE
     SET draft = excluded.draft, published = excluded.published, updated = excluded.updated`)
   const owned = db.prepare('SELECT id FROM media WHERE id = ? AND owner = ? AND type LIKE ?')
-  const insert = db.prepare('INSERT INTO media VALUES (?, ?, ?, ?)')
-  const mediaInfo = db.prepare('SELECT owner, type, length(contents) AS size FROM media WHERE id = ?')
-  const mediaBytes = db.prepare('SELECT substr(contents, ?, ?) AS bytes FROM media WHERE id = ?')
+  const insert = db.prepare('INSERT INTO media (id, owner, type, contents) VALUES (?, ?, ?, ?)')
+  const storedMedia = openMedia(db)
   const mediaList = db.prepare('SELECT id FROM media WHERE owner = ?')
   const remove = db.prepare('DELETE FROM media WHERE id = ?')
   const couple = coupleEditRoutes({ db, json, record, upsert, insertMedia: insert, removeMedia: remove, mediaList })
@@ -307,12 +310,12 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
     const media = mediaPath.exec(path)
     if (media && ['HEAD', 'GET'].includes(req.method)) {
       const [, privateMedia, id] = media
-      const item = mediaInfo.get(id)
+      const item = storedMedia.describe(id)
       const publicData = item && JSON.parse(record.get(item.owner)?.published ?? null)
       if (!item || (!privateMedia && !mediaIds(publicData).includes(id))) return json(res, 404, null)
       return sendRange(req, res, item.type, item.size, {
         'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-      }, (start, end) => res.end(mediaBytes.get(start + 1, end - start + 1, id).bytes))
+      }, (start, end) => res.end(item.read(start + 1, end - start + 1)))
     }
     if (path.startsWith('/api/')) return json(res, 404, null)
     next()

@@ -223,7 +223,7 @@ async function copyText(text) {
         <p v-if="!bank?.configured" class="admin-note">입금 계좌 환경변수가 비어 있습니다. 고객 화면에는 계좌 대신 안내 대기 문구가 나갑니다.</p>
         <p v-else class="admin-note">안내 계좌 {{ bank.name }} {{ bank.account }} {{ bank.holder }}</p>
         <p v-if="selected.revisionCount > 0" class="admin-note">수정 상태로 바뀐 횟수 {{ selected.revisionCount }}회. 고객 화면에서는 수정 신청을 받지 않습니다.</p>
-        <p class="admin-note">사진 삭제 예정 {{ when(selected.filesPurgeAt) }} · 청첩장 페이지 정리일 {{ selected.pagePurgeOn }}</p>
+        <p class="admin-note">청첩장에 쓰지 않는 파일 삭제 예정 {{ when(selected.filesPurgeAt) }} · 청첩장 페이지 정리일 {{ selected.pagePurgeOn }}</p>
 
         <div class="admin-grid">
           <label>상태
@@ -319,7 +319,7 @@ async function copyText(text) {
           <button type="button" class="admin-primary" :disabled="busy" @click="createDraft(false)">{{ selected.invitationId ? '연결된 초안 열기' : '이 주문으로 초안 만들기' }}</button>
           <button v-if="selected.invitationId" type="button" :disabled="busy" @click="createDraft(true)">새 초안으로 다시 만들기</button>
         </div>
-        <p v-if="selected.invitationId" class="admin-note">초안 ID {{ selected.invitationId }}. 얼굴 사진은 초안에 복사하지 않습니다.</p>
+        <p v-if="selected.invitationId" class="admin-note">초안 ID {{ selected.invitationId }}. 얼굴 사진은 청첩장에 넣지 않습니다. 청첩장에 연결된 파일은 페이지 정리일까지 남습니다.</p>
 
         <h2>고객에게 링크 전달</h2>
         <p class="admin-note">자동으로 보내지 않습니다. {{ mailConfigured ? '메일 서버가 설정되어 있어 아래 버튼을 누르면 그 순간 발송됩니다.' : '메일 서버가 없습니다. 버튼을 눌러도 메일은 나가지 않고, 복사할 내용만 만듭니다.' }} 공개 승인 대기 또는 완료 상태이고 청첩장이 공개되어 있어야 합니다.</p>
