@@ -9,7 +9,7 @@ function entryHeader(signature, length) {
   return header
 }
 
-export function* zipEntries(entries) {
+export async function* zipEntries(entries) {
   const directory = []
   let offset = 0
 
@@ -26,7 +26,7 @@ export function* zipEntries(entries) {
 
     let checksum = 0
     let size = 0
-    for (const chunk of entry.chunks()) {
+    for await (const chunk of entry.chunks()) {
       checksum = crc32(chunk, checksum)
       size += chunk.length
       yield chunk

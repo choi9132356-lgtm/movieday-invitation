@@ -10,6 +10,8 @@ import { orderRoutes } from './orders.js'
 import { activeTransport } from './mail.js'
 import { createGmailRoutes, runWithMailDirectory, useMailDirectory } from './gmail.js'
 import { coupleEditRoutes } from './couple-edit.js'
+import { ensureMediaStorage, openMedia } from './media-store.js'
+import { createDriveClient, driveSettings, ensureDriveQueue, flushDriveRetire, queueDriveRetire } from './drive.js'
 import { compileProfile } from '../src/order-shared.js'
 
 const idPattern = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
@@ -36,7 +38,7 @@ function validSchedule({ date, time }) {
     /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)
 }
 
-export function invitationRoutes({ directory, password, renderInvitationPage }) {
+export function invitationRoutes({ directory, password, renderInvitationPage, drive } = {}) {
   mkdirSync(directory, { recursive: true })
   useMailDirectory(directory)
   const databasePath = join(directory, 'invitations.sqlite')
@@ -46,6 +48,11 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
     CREATE TABLE IF NOT EXISTS invitations (id TEXT PRIMARY KEY, draft TEXT NOT NULL, published TEXT, updated INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS media (id TEXT PRIMARY KEY, owner TEXT NOT NULL, type TEXT NOT NULL, contents BLOB NOT NULL);
     CREATE INDEX IF NOT EXISTS media_owner ON media(owner);
+  `)
+  ensureMediaStorage(db)
+  ensureDriveQueue(db)
+  const driveClient = drive === undefined ? driveFromEnv() : drive
+  db.exec(`
     CREATE TABLE IF NOT EXISTS deleted_invitations (id TEXT PRIMARY KEY);
   `)
   db.prepare(`UPDATE invitations SET
@@ -59,17 +66,24 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
   const secret = password && hash(`admin:${password}`)
   const record = db.prepare('SELECT draft, published FROM invitations WHERE id = ?')
   const guestbook = guestbookRoutes(db, record, idPattern, json)
-  const orders = orderRoutes({ db, json, sameSite, databasePath, sendRange })
+  const orders = orderRoutes({ db, json, sameSite, databasePath, sendRange, drive: driveClient })
   const gmail = createGmailRoutes({ json, sameSite, transport: activeTransport })
   const list = db.prepare('SELECT draft, published IS NOT NULL AS published FROM invitations ORDER BY updated DESC')
   const upsert = db.prepare(`INSERT INTO invitations VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE
     SET draft = excluded.draft, published = excluded.published, updated = excluded.updated`)
   const owned = db.prepare('SELECT id FROM media WHERE id = ? AND owner = ? AND type LIKE ?')
-  const insert = db.prepare('INSERT INTO media VALUES (?, ?, ?, ?)')
-  const mediaInfo = db.prepare('SELECT owner, type, length(contents) AS size FROM media WHERE id = ?')
-  const mediaBytes = db.prepare('SELECT substr(contents, ?, ?) AS bytes FROM media WHERE id = ?')
+  const insert = db.prepare('INSERT INTO media (id, owner, type, contents) VALUES (?, ?, ?, ?)')
+  const storedMedia = openMedia(db, driveClient)
   const mediaList = db.prepare('SELECT id FROM media WHERE owner = ?')
-  const remove = db.prepare('DELETE FROM media WHERE id = ?')
+  const removeRow = db.prepare('DELETE FROM media WHERE id = ?')
+  const driveSource = db.prepare(`SELECT source_id FROM media WHERE id = ? AND source_kind = 'drive'`)
+  const remove = {
+    run(id) {
+      const sourceId = driveSource.get(id)?.source_id
+      if (sourceId) queueDriveRetire(db, sourceId)
+      removeRow.run(id)
+    },
+  }
   const couple = coupleEditRoutes({ db, json, record, upsert, insertMedia: insert, removeMedia: remove, mediaList })
 
   const deleted = db.prepare('SELECT id FROM deleted_invitations WHERE id = ?')
@@ -85,11 +99,14 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
       (!origin || URL.parse(origin)?.host === req.headers.host)
   }
 
+  const invitationDriveFiles = db.prepare(`SELECT source_id FROM media WHERE owner = ? AND source_kind = 'drive' AND source_id IS NOT NULL`)
+
   function deleteDraft(req, res, id) {
     if (!sameSite(req)) return json(res, 403, { error: '같은 사이트에서만 삭제할 수 있습니다.' })
     db.exec('BEGIN IMMEDIATE')
     try {
       if (deleteInvitation.run(id).changes) {
+        for (const row of invitationDriveFiles.all(id)) queueDriveRetire(db, row.source_id)
         rememberDeletion.run(id)
         deleteMedia.run(id)
         deleteComments.run(id)
@@ -277,7 +294,7 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
     const guestbookResponse = guestbook(req, res, path)
     if (guestbookResponse) return guestbookResponse
     const keepsake = keepsakePath.exec(path)
-    if (req.method === 'GET' && keepsake) return downloadKeepsake({ databasePath, id: keepsake[1], res, json })
+    if (req.method === 'GET' && keepsake) return downloadKeepsake({ databasePath, id: keepsake[1], res, json, drive: driveClient })
     const draft = draftPath.exec(path)
     if (req.method === 'DELETE' && draft) return deleteDraft(req, res, draft[1])
     if (req.method === 'PUT' && draft) {
@@ -307,16 +324,29 @@ export function invitationRoutes({ directory, password, renderInvitationPage }) 
     const media = mediaPath.exec(path)
     if (media && ['HEAD', 'GET'].includes(req.method)) {
       const [, privateMedia, id] = media
-      const item = mediaInfo.get(id)
+      const item = storedMedia.describe(id)
       const publicData = item && JSON.parse(record.get(item.owner)?.published ?? null)
       if (!item || (!privateMedia && !mediaIds(publicData).includes(id))) return json(res, 404, null)
-      return sendRange(req, res, item.type, item.size, {
-        'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-      }, (start, end) => res.end(mediaBytes.get(start + 1, end - start + 1, id).bytes))
+      const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }
+      if (req.method === 'HEAD' || item.sourceKind !== 'drive') {
+        return sendRange(req, res, item.type, item.size, headers, (start, end) => res.end(item.read(start + 1, end - start + 1)))
+      }
+      const bounds = byteRange(req.headers.range, item.size)
+      if (bounds.unsatisfiable) {
+        res.writeHead(416, { 'Content-Range': `bytes */${item.size}` })
+        return res.end()
+      }
+      let bytes
+      try {
+        bytes = await item.read(bounds.start + 1, bounds.end - bounds.start + 1)
+      } catch (error) {
+        return json(res, error.status || 503, null)
+      }
+      return sendRange(req, res, item.type, item.size, headers, () => res.end(bytes))
     }
     if (path.startsWith('/api/')) return json(res, 404, null)
     next()
-  })
+  }).finally(() => flushDriveRetire(db, driveClient))
   route.close = () => db.close()
   return route
 }
@@ -332,6 +362,20 @@ function mediaIds(data) {
   const extra = ['video', 'videoPoster', 'cover', 'ending', 'mapPin', 'groomPortrait', 'bridePortrait',
     'groomProfileVideo', 'brideProfileVideo', 'groomProfileImage', 'brideProfileImage']
   return [...data.photos.map(photo => photo.id), ...extra.map(field => data[field]?.id)].filter(Boolean)
+}
+
+function driveFromEnv() {
+  const settings = driveSettings()
+  return settings ? createDriveClient(settings) : null
+}
+
+function byteRange(header, size) {
+  const range = /^bytes=(\d*)-(\d*)$/.exec(header || '')
+  if (!range) return { start: 0, end: Math.max(0, size - 1) }
+  const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]))
+  const end = range[1] && range[2] ? Math.min(size - 1, Number(range[2])) : size - 1
+  if (start >= size || end < start) return { unsatisfiable: true }
+  return { start, end }
 }
 
 export function sendRange(req, res, type, size, headers, send) {
