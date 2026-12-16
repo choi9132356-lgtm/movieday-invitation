@@ -96,6 +96,82 @@ test('a video upload stays private, is checked, and can be read in a range', asy
   assert.equal(calls.filter(call => call.href === 'https://upload.example/session').length, 1)
 })
 
+test('a customer photo is stored in a private per-order folder and checked', async () => {
+  const body = Buffer.from('0123456789abcdef')
+  const md5 = createHash('md5').update(body).digest('hex')
+  const calls = []
+  const folders = []
+  let stored = null
+  const fetchImpl = async (url, options = {}) => {
+    const href = String(url)
+    const method = options.method || 'GET'
+    calls.push({ href, method, body: options.body })
+    if (href.startsWith('https://oauth2.googleapis.com/token')) return jsonResponse({ access_token: 'access-token', expires_in: 3600 })
+    if (method === 'GET' && href.startsWith('https://www.googleapis.com/drive/v3/files?')) {
+      const query = new URL(href).searchParams.get('q') || ''
+      if (query.includes('orderFileId') && stored) return jsonResponse({ files: [stored] })
+      if (query.includes('고객 사진')) {
+        const found = folders.find(folder => folder.name === '고객 사진')
+        return jsonResponse({ files: found ? [found] : [] })
+      }
+      if (query.includes('MD251216-TEST')) {
+        const found = folders.find(folder => folder.name === 'MD251216-TEST')
+        return jsonResponse({ files: found ? [found] : [] })
+      }
+      return jsonResponse({ files: [] })
+    }
+    if (method === 'POST' && href.startsWith('https://www.googleapis.com/drive/v3/files') && !href.includes('/upload/')) {
+      const meta = JSON.parse(options.body)
+      assert.equal(Object.hasOwn(meta, 'permissions'), false)
+      const id = 'folder-' + (folders.length + 1)
+      folders.push({ id, name: meta.name, parents: meta.parents || [] })
+      return jsonResponse({ id })
+    }
+    if (method === 'POST' && href.includes('/upload/drive/')) {
+      const meta = JSON.parse(options.body)
+      assert.equal(meta.parents[0], 'folder-2')
+      assert.deepEqual(folders.map(folder => folder.name), ['고객 사진', 'MD251216-TEST'])
+      assert.equal(folders[0].parents[0], 'root-1')
+      assert.equal(folders[1].parents[0], 'folder-1')
+      assert.equal(meta.appProperties.kind, 'customer-photo')
+      assert.equal(meta.appProperties.orderFileId, 'photo-1')
+      assert.equal(Object.hasOwn(meta, 'permissions'), false)
+      return jsonResponse({}, 200, { location: 'https://upload.example/photo' })
+    }
+    if (href === 'https://upload.example/photo') {
+      stored = { id: 'photo-file-1', size: String(body.length), md5Checksum: md5, mimeType: 'image/jpeg' }
+      return jsonResponse(stored)
+    }
+    throw new Error('unexpected ' + method + ' ' + href)
+  }
+  const drive = createDriveClient({
+    clientId: 'client', clientSecret: 'secret', refreshToken: 'refresh', rootFolderId: 'root-1',
+  }, fetchImpl)
+  const placed = await drive.putPhoto({
+    orderFileId: 'photo-1',
+    orderFolder: 'MD251216-TEST',
+    name: 'hall.jpg',
+    mimeType: 'image/jpeg',
+    size: body.length,
+    md5,
+    read: (offset, length) => body.subarray(offset, offset + length),
+  })
+  assert.equal(placed.reused, false)
+  const again = await drive.putPhoto({
+    orderFileId: 'photo-1',
+    orderFolder: 'MD251216-TEST',
+    name: 'hall.jpg',
+    mimeType: 'image/jpeg',
+    size: body.length,
+    md5,
+    read: () => { throw new Error('should reuse') },
+  })
+  assert.equal(again.reused, true)
+  assert.equal(again.id, 'photo-file-1')
+  assert.equal(calls.some(call => call.href.includes('/permissions')), false)
+  assert.equal(calls.filter(call => call.href === 'https://upload.example/photo').length, 1)
+})
+
 test('a drive file with a different checksum is not accepted', async () => {
   const fetchImpl = async (url, options = {}) => {
     const href = String(url)

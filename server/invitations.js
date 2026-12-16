@@ -84,7 +84,7 @@ export function invitationRoutes({ directory, password, renderInvitationPage, dr
       removeRow.run(id)
     },
   }
-  const couple = coupleEditRoutes({ db, json, record, upsert, insertMedia: insert, removeMedia: remove, mediaList })
+  const couple = coupleEditRoutes({ db, json, record, upsert, insertMedia: insert, removeMedia: remove, mediaList, drive: driveClient })
 
   const deleted = db.prepare('SELECT id FROM deleted_invitations WHERE id = ?')
   const rememberDeletion = db.prepare('INSERT INTO deleted_invitations VALUES (?)')

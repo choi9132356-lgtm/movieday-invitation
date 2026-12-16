@@ -1,4 +1,4 @@
-export const consentVersion = '2026-12-16.drive-1'
+export const consentVersion = '2026-12-16.drive-2'
 
 export const productionTimeNotice = '청첩장은 결제 확인 후 24시간 이내에 완성됩니다. 시간은 결제가 확인된 때부터 세고, 시안을 고르실 때까지 기다리던 시간은 포함하지 않습니다.'
 

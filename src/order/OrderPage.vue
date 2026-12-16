@@ -450,7 +450,7 @@ async function sendOrder() {
             <summary class="order-section-title" id="consent-section">약관 동의</summary>
             <div class="order-grid">
               <label class="order-check"><input v-model="form.terms" data-field="terms" type="checkbox" required> <span><a href="/terms" target="_blank" rel="noopener">이용약관</a>을 읽었고 동의합니다.</span></label>
-              <label class="order-check"><input v-model="form.privacy" data-field="privacy" type="checkbox" required> <span><a href="/privacy" target="_blank" rel="noopener">개인정보 처리방침</a>에 동의합니다. 얼굴 사진은 캐릭터 제작에 사용하며, 청첩장에 쓰이지 않는 파일은 완성 또는 취소 후 30일, 청첩장 페이지와 초대 영상은 예식일로부터 6개월 뒤 삭제될 수 있습니다. 초대 영상은 비공개 구글 드라이브에 보관될 수 있습니다.</span></label>
+              <label class="order-check"><input v-model="form.privacy" data-field="privacy" type="checkbox" required> <span><a href="/privacy" target="_blank" rel="noopener">개인정보 처리방침</a>에 동의합니다. 얼굴 사진은 캐릭터 제작에 사용하며, 청첩장에 쓰이지 않는 파일은 완성 또는 취소 후 30일, 청첩장 페이지와 초대 영상은 예식일로부터 6개월 뒤 삭제될 수 있습니다. 초대 영상과 고객이 올린 사진은 비공개 구글 드라이브에 보관될 수 있습니다.</span></label>
               <label class="order-check"><input v-model="form.refund" data-field="refund" type="checkbox" required> <span><a href="/refund" target="_blank" rel="noopener">환불 정책</a>을 읽었고, 맞춤 제작이 시작된 뒤에는 청약철회가 제한되는 것에 동의합니다. 입력 실수는 다시 만들지 않습니다.</span></label>
             </div>
           </details>
