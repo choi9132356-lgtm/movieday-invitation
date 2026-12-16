@@ -32,7 +32,7 @@ function createMemoryDrive() {
       return this.store(input, 'video')
     },
     async putPhoto(input) {
-      return this.store(input, 'customer-photo')
+      return this.store(input, input.kind || 'customer-photo')
     },
     async store(input, kind) {
       if (this.failPuts) throw new Error('drive down')
@@ -57,6 +57,7 @@ function createMemoryDrive() {
         orderFileId: input.orderFileId || '',
         invitationMediaId: input.invitationMediaId || '',
         orderFolder: input.orderFolder || '',
+        parentFolder: input.parentFolder || '고객 사진',
         trashed: false,
       }
       files.push(file)
@@ -212,11 +213,14 @@ test('an admin move clears a server photo only after the drive copy matches', as
   await upload(base, auth, order.id, 'cover', coverBytes, 'cover.jpg', 'image/jpeg')
   const afterCover = await (await fetch(base + '/api/admin/orders/drive-photos?limit=5', { method: 'POST', headers: auth })).json()
   assert.equal(afterCover.moved, 0)
-  assert.equal(drive.files.length, 3)
+  assert.equal(afterCover.pending, 0)
   const cover = localSizes(directory, order.id).find(file => file.role === 'cover')
-  assert.equal(cover.size, coverBytes.length)
-  assert.equal(cover.drive_file_id, null)
-  assert.ok(drive.files.every(file => file.orderFileId !== cover.id))
+  assert.equal(cover.size, 0)
+  assert.equal(cover.byte_size, coverBytes.length)
+  const coverDrive = drive.files.find(file => file.orderFileId === cover.id)
+  assert.equal(coverDrive.kind, 'production-image')
+  assert.equal(coverDrive.parentFolder, '제작 이미지')
+  assert.equal(drive.files.filter(file => file.kind === 'customer-photo').length, 3)
 })
 
 test('moved photos are served from drive, and a remaining server copy is preferred', async t => {
@@ -253,7 +257,9 @@ test('moved photos are served from drive, and a remaining server copy is preferr
   assert.equal(Buffer.from(await ranged.arrayBuffer()).toString('hex'), 'ffd8ff')
   const cover = await fetch(base + '/api/media/' + guest.cover.id)
   assert.deepEqual(Buffer.from(await cover.arrayBuffer()), coverBytes)
-  assert.equal(localSizes(directory, order.id).find(file => file.role === 'cover').size, coverBytes.length)
+  const storedCover = localSizes(directory, order.id).find(file => file.role === 'cover')
+  assert.equal(storedCover.size, 0)
+  assert.equal(storedCover.byte_size, coverBytes.length)
   const zip = Buffer.from(await (await fetch(base + '/api/admin/orders/' + order.id + '/photos.zip', { headers: auth })).arrayBuffer())
   assert.ok(zip.includes(jpeg))
   assert.equal(zip.includes(coverBytes), false)
@@ -264,7 +270,7 @@ test('moved photos are served from drive, and a remaining server copy is preferr
   assert.equal((await fetch(base + '/api/media/' + guest.photos[0].id)).status, 503)
   assert.equal((await fetch(base + '/api/admin/orders/' + order.id + '/files/' + gallery.id, { headers: auth })).status, 503)
   assert.equal((await fetch(base + '/api/invitations/' + delivered.invitationId)).status, 200)
-  assert.deepEqual(Buffer.from(await (await fetch(base + '/api/media/' + guest.cover.id)).arrayBuffer()), coverBytes)
+  assert.equal((await fetch(base + '/api/media/' + guest.cover.id)).status, 503)
 
   withDatabase(directory, db => {
     db.prepare('UPDATE order_files SET contents = ? WHERE id = ?').run(jpeg, gallery.id)
@@ -322,8 +328,9 @@ test('purge deletes the private drive photo on the same schedule as the server f
   assert.deepEqual(Buffer.from(await (await fetch(base + '/api/media/' + guest.photos[0].id)).arrayBuffer()), jpeg)
   assert.equal((await fetch(base + '/api/admin/orders/' + order.id + '/files/' + face.id, { headers: auth })).status, 404)
   const cover = localSizes(directory, order.id).find(file => file.role === 'cover')
-  assert.equal(cover.size, coverBytes.length)
-  assert.equal(cover.drive_file_id, null)
+  assert.equal(cover.size, 0)
+  assert.equal(cover.byte_size, coverBytes.length)
+  assert.equal(drive.files.find(file => file.orderFileId === cover.id).trashed, false)
 
   withDatabase(directory, db => {
     db.prepare('UPDATE orders SET wedding_date = ? WHERE id = ?').run('2020-01-15', order.id)
@@ -332,6 +339,7 @@ test('purge deletes the private drive photo on the same schedule as the server f
   const purged = await (await fetch(base + '/api/admin/orders/' + order.id, { headers: auth })).json()
   assert.ok(purged.pagePurgedAt)
   assert.equal(drive.files.find(file => file.orderFileId === gallery.id).trashed, true)
+  assert.equal(drive.files.find(file => file.orderFileId === cover.id).trashed, true)
   assert.equal(coupleFile.trashed, true)
   assert.equal((await fetch(base + '/api/media/' + guest.photos[0].id)).status, 404)
   assert.equal((await fetch(base + '/api/media/' + edited.photos[1].id)).status, 404)

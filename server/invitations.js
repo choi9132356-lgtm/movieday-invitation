@@ -10,6 +10,7 @@ import { orderRoutes } from './orders.js'
 import { activeTransport } from './mail.js'
 import { createGmailRoutes, runWithMailDirectory, useMailDirectory } from './gmail.js'
 import { coupleEditRoutes } from './couple-edit.js'
+import { storeInvitationMediaOnDrive } from './archive-drive.js'
 import { ensureMediaStorage, openMedia } from './media-store.js'
 import { createDriveClient, driveSettings, ensureDriveQueue, flushDriveRetire, queueDriveRetire } from './drive.js'
 import { compileProfile } from '../src/order-shared.js'
@@ -169,7 +170,7 @@ export function invitationRoutes({ directory, password, renderInvitationPage, dr
         throw new TypeError()
       }
       const media = { id: randomUUID(), name: entry.name }
-      incoming.push([media.id, id, entry.type, Buffer.from(await entry.arrayBuffer())])
+      incoming.push([media.id, id, entry.type, Buffer.from(await entry.arrayBuffer()), entry.name])
       return media
     }
 
@@ -257,13 +258,24 @@ export function invitationRoutes({ directory, password, renderInvitationPage, dr
         db.exec('ROLLBACK')
         return json(res, 410, { error: '이미 삭제된 청첩장입니다. 새 청첩장을 만들어 주세요.' })
       }
-      for (const args of incoming) insert.run(...args)
+      for (const [mediaId, owner, type, bytes] of incoming) insert.run(mediaId, owner, type, bytes)
       upsert.run(id, serialized, published, draft.updatedAt)
       for (const item of mediaList.all(id)) if (!keep.has(item.id)) remove.run(item.id)
       db.exec('COMMIT')
     } catch (error) {
       db.exec('ROLLBACK')
       throw error
+    }
+    if (driveClient && incoming.length) {
+      for (const [mediaId, owner, type, bytes, name] of incoming) {
+        try {
+          await storeInvitationMediaOnDrive({
+            db, drive: driveClient, row: { id: mediaId, owner, type, size: bytes.length, name },
+          })
+        } catch (error) {
+          console.error('청첩장 파일을 드라이브에 올리지 못했습니다. 서버 파일을 그대로 둡니다.')
+        }
+      }
     }
     return json(res, 200, { ...draft, published: Boolean(published) })
   }

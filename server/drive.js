@@ -225,18 +225,20 @@ export function createDriveClient(config, fetchImpl = globalThis.fetch) {
     return placed
   }
 
-  async function putPhoto({ invitationMediaId, orderFileId, orderFolder, name, mimeType, size, md5, read }) {
+  async function putPhoto({ invitationMediaId, orderFileId, orderFolder, parentFolder, kind, role, name, mimeType, size, md5, read }) {
     const mismatchMessage = '드라이브에 있는 사진이 서버 파일과 다릅니다.'
     const existing = await findVerified({ invitationMediaId, orderFileId, size, md5, mismatchMessage })
     if (existing) return { id: existing.id, size, md5, reused: true }
     const root = await ensureFolder()
-    const photos = await ensureChild(root, photoFolderName)
+    const groupName = String(parentFolder || photoFolderName).replace(/[\\/]/g, '').trim().slice(0, 80) || photoFolderName
+    const group = await ensureChild(root, groupName)
     const folder = String(orderFolder || '').replace(/[\\/]/g, '').trim().slice(0, 80) || 'order'
-    const parent = await ensureChild(photos, folder)
+    const parent = await ensureChild(group, folder)
     return uploadPrivate({
       parents: [parent],
       appProperties: {
-        kind: 'customer-photo',
+        kind: kind || 'customer-photo',
+        ...(role ? { role: String(role).slice(0, 80) } : {}),
         ...(invitationMediaId ? { invitationMediaId } : {}),
         ...(orderFileId ? { orderFileId } : {}),
       },
@@ -247,6 +249,21 @@ export function createDriveClient(config, fetchImpl = globalThis.fetch) {
       read,
       mismatchMessage: '드라이브에 올린 사진이 서버 파일과 다릅니다.',
     })
+  }
+
+  async function stat(fileId) {
+    const url = new URL('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fileId))
+    url.searchParams.set('fields', 'id,size,md5Checksum,trashed')
+    url.searchParams.set('supportsAllDrives', 'true')
+    const response = await api(url)
+    if (!response.ok) await readError(response)
+    const body = await response.json()
+    return {
+      id: body.id,
+      size: Number(body.size),
+      md5: body.md5Checksum || '',
+      trashed: Boolean(body.trashed),
+    }
   }
 
   async function readRange(fileId, start, end) {
@@ -267,7 +284,7 @@ export function createDriveClient(config, fetchImpl = globalThis.fetch) {
     if (!response.ok && response.status !== 404) await readError(response)
   }
 
-  return { putVideo, putPhoto, readRange, remove }
+  return { putVideo, putPhoto, readRange, remove, stat }
 }
 
 export function ensureDriveQueue(db) {
