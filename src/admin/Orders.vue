@@ -187,6 +187,28 @@ async function markDelivered() {
   }
 }
 
+async function moveVideos() {
+  busy.value = true
+  message.value = ''
+  let moved = 0
+  try {
+    for (let step = 0; step < 100; step += 1) {
+      const response = await fetch('/api/admin/orders/drive-videos?limit=1', { method: 'POST' })
+      const body = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(body.error || '영상을 옮기지 못했습니다.')
+      moved += (body.moved || 0) + (body.cleared || 0)
+      if (body.failed?.length) throw new Error(body.failed[0].error || '일부 영상을 옮기지 못했습니다.')
+      if (!body.pending) break
+      if (!(body.moved || body.cleared)) throw new Error('영상을 옮기지 못했습니다. 서버 파일은 그대로입니다.')
+    }
+    message.value = moved ? '초대 영상 ' + moved + '개를 드라이브로 옮겼습니다.' : '서버에 남은 초대 영상이 없습니다.'
+  } catch (error) {
+    message.value = error.message
+  } finally {
+    busy.value = false
+  }
+}
+
 async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text)
@@ -224,6 +246,9 @@ async function copyText(text) {
         <p v-else class="admin-note">안내 계좌 {{ bank.name }} {{ bank.account }} {{ bank.holder }}</p>
         <p v-if="selected.revisionCount > 0" class="admin-note">수정 상태로 바뀐 횟수 {{ selected.revisionCount }}회. 고객 화면에서는 수정 신청을 받지 않습니다.</p>
         <p class="admin-note">청첩장에 쓰지 않는 파일 삭제 예정 {{ when(selected.filesPurgeAt) }} · 청첩장 페이지 정리일 {{ selected.pagePurgeOn }}</p>
+        <div class="admin-actions">
+          <button type="button" :disabled="busy" @click="moveVideos">서버에 남은 초대 영상을 드라이브로 옮기기</button>
+        </div>
 
         <div class="admin-grid">
           <label>상태

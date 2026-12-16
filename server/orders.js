@@ -1,5 +1,5 @@
 import { checkout, paymentConfig, verifyCard } from './portone.js'
-import { createHmac, randomBytes, randomUUID } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { validatedAccounts } from './guestbook.js'
 import { sendMail, canSendMail, logMailFailure, mailFailureFields } from './mail.js'
@@ -14,6 +14,8 @@ import {
   orderStatuses, pageRetentionMonths, productionTimeNotice, roleLabels, seoulDate, seoulMidnight, statusHint, statusLabel, textLimits,
 } from '../src/order-shared.js'
 import { mediaSources } from './media-store.js'
+import { flushDriveRetire, queueDriveRetire } from './drive.js'
+import { migrateInvitationVideos } from './drive-migrate.js'
 import { zipEntries } from './zip.js'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -227,7 +229,7 @@ export function customerLetter({ groom, bride, guestUrl, manageUrl }) {
   }
 }
 
-export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
+export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive = null }) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS orders (
       id TEXT PRIMARY KEY,
@@ -314,6 +316,12 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
   const linkInvitation = db.prepare('UPDATE orders SET invitation_id = ?, updated_at = ? WHERE id = ?')
   const linkMedia = db.prepare(`INSERT INTO media (id, owner, type, contents, source_kind, source_id)
     SELECT ?, ?, type, zeroblob(0), '${mediaSources.orderFile}', id FROM order_files WHERE id = ?`)
+  const linkDrive = db.prepare(`INSERT INTO media (id, owner, type, contents, source_kind, source_id, byte_size, content_md5, local_file_id)
+    SELECT ?, ?, type, zeroblob(0), '${mediaSources.drive}', ?, ?, ?, id FROM order_files WHERE id = ?`)
+  const clearVideoBytes = db.prepare('UPDATE order_files SET contents = zeroblob(0) WHERE id = ?')
+  const savedDrive = db.prepare(`SELECT source_id, byte_size, content_md5 FROM media
+    WHERE local_file_id = ? AND source_kind = '${mediaSources.drive}' AND byte_size > 0 LIMIT 1`)
+  const videoInfo = db.prepare('SELECT type, length(contents) AS size FROM order_files WHERE id = ?')
   const insertInvitation = db.prepare('INSERT INTO invitations (id, draft, published, updated) VALUES (?, ?, NULL, ?)')
   const invitationRow = db.prepare('SELECT id, published FROM invitations WHERE id = ?')
   const rememberDeletion = db.prepare('INSERT OR IGNORE INTO deleted_invitations (id) VALUES (?)')
@@ -325,13 +333,16 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
   const addAccess = db.prepare('INSERT OR IGNORE INTO guestbook_access (invitation, key) VALUES (?, ?)')
   const expiredFiles = db.prepare(`SELECT id FROM orders WHERE files_purge_at IS NOT NULL AND files_purge_at <= ? AND files_purged_at IS NULL`)
   const deleteUnreferencedFiles = db.prepare(`DELETE FROM order_files WHERE order_id = ? AND NOT EXISTS (
-    SELECT 1 FROM media WHERE media.source_kind = '${mediaSources.orderFile}' AND media.source_id = order_files.id)`)
+    SELECT 1 FROM media WHERE (media.source_kind = '${mediaSources.orderFile}' AND media.source_id = order_files.id)
+      OR media.local_file_id = order_files.id)`)
   const deleteOrderFileById = db.prepare('DELETE FROM order_files WHERE id = ?')
   const countOrderFiles = db.prepare('SELECT count(*) AS total FROM order_files WHERE order_id = ?')
   const fileRetentionState = db.prepare('SELECT files_purge_at, files_purged_at FROM orders WHERE id = ?')
   const markFilesPurged = db.prepare('UPDATE orders SET files_purged_at = ? WHERE id = ?')
   const linkedSources = db.prepare(`SELECT source_id FROM media WHERE owner = ? AND source_kind = '${mediaSources.orderFile}' AND source_id IS NOT NULL`)
-  const fileInUse = db.prepare(`SELECT 1 FROM media WHERE source_kind = '${mediaSources.orderFile}' AND source_id = ? LIMIT 1`)
+  const fileInUse = db.prepare(`SELECT 1 FROM media WHERE (source_kind = '${mediaSources.orderFile}' AND source_id = ?)
+    OR local_file_id = ? LIMIT 1`)
+  const invitationDriveFiles = db.prepare(`SELECT source_id FROM media WHERE owner = ? AND source_kind = '${mediaSources.drive}' AND source_id IS NOT NULL`)
   const filesWithRole = db.prepare('SELECT id FROM order_files WHERE order_id = ? AND role = ?')
   const deleteOrderFile = db.prepare('DELETE FROM order_files WHERE id = ? AND order_id = ?')
   const completedPages = db.prepare(`SELECT id, invitation_id, wedding_date FROM orders
@@ -395,14 +406,19 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
   }
 
   function releaseLinkedFiles(invitationId) {
+    for (const row of invitationDriveFiles.all(invitationId)) queueDriveRetire(db, row.source_id)
     const sources = linkedSources.all(invitationId).map(row => row.source_id)
+    const locals = db.prepare(`SELECT local_file_id FROM media WHERE owner = ? AND local_file_id IS NOT NULL`).all(invitationId)
     deleteMedia.run(invitationId)
     for (const sourceId of sources) {
-      if (!fileInUse.get(sourceId)) deleteOrderFileById.run(sourceId)
+      if (!fileInUse.get(sourceId, sourceId)) deleteOrderFileById.run(sourceId)
+    }
+    for (const row of locals) {
+      if (row.local_file_id && !fileInUse.get(row.local_file_id, row.local_file_id)) deleteOrderFileById.run(row.local_file_id)
     }
   }
 
-  function sweep(now) {
+  async function sweep(now) {
     if (now - lastSweep < 10 * 60 * 1000) return
     lastSweep = now
     const today = seoulDate(new Date(now))
@@ -421,6 +437,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       insertEvent.run(order.id, 'page_purged', order.invitation_id, now)
       finishFilePurge(order.id, now)
     }
+    await flushDriveRetire(db, drive)
   }
 
   function requireOrder(id) {
@@ -430,7 +447,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
   }
 
   async function orderInfo(_req, res) {
-    sweep(Date.now())
+    await sweep(Date.now())
     const priceKrw = orderPriceKrw()
     const cap = dailyOrderCap()
     const used = countToday.get(seoulMidnight()).total
@@ -452,7 +469,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
 
   async function createOrder(req, res) {
     const now = Date.now()
-    sweep(now)
+    await sweep(now)
     if (!sameSite(req)) {
       req.resume()
       throw new OrderError(403, '청첩장 신청 화면에서 제출해 주세요.')
@@ -654,8 +671,8 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     })()
   }
 
-  function list(req, res) {
-    sweep(Date.now())
+  async function list(req, res) {
+    await sweep(Date.now())
     const status = new URL(req.url, 'http://localhost').searchParams.get('status') || ''
     if (status && !orderStatuses.some(item => item.id === status)) throw new OrderError(400, '주문 상태를 확인해 주세요.')
     const orders = listOrders.all(status, status)
@@ -673,8 +690,8 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     })
   }
 
-  function detail(req, res, id) {
-    sweep(Date.now())
+  async function detail(req, res, id) {
+    await sweep(Date.now())
     const order = requireOrder(id)
     json(res, 200, present(order, filesFor.all(id), eventsFor.all(id).map(event => ({
       kind: event.kind,
@@ -723,7 +740,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
         }, { required: true })
       }
       rememberSheet(readOrder.get(id), req)
-      detail(req, res, id)
+      return detail(req, res, id)
     })
   }
 
@@ -749,7 +766,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     db.exec('BEGIN IMMEDIATE')
     try {
       for (const existing of filesWithRole.all(id, role)) {
-        if (!fileInUse.get(existing.id)) deleteOrderFile.run(existing.id, id)
+        if (!fileInUse.get(existing.id, existing.id)) deleteOrderFile.run(existing.id, id)
       }
       insertFile.run(fileId, id, role, safeName(entry.name), type, bytes, 0, now)
       insertEvent.run(id, 'file', role, now)
@@ -758,7 +775,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       db.exec('ROLLBACK')
       throw error
     }
-    detail(req, res, id)
+    await detail(req, res, id)
   }
 
   function downloadFile(req, res, orderId, fileId) {
@@ -810,16 +827,81 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     return db.prepare(`SELECT id, name FROM order_files WHERE order_id = ? AND role = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`).get(orderId, role)
   }
 
-  function linkFile(file, invitationId) {
+  function hashOrderFile(fileId, size) {
+    const hash = createHash('md5')
+    for (let offset = 0; offset < size; offset += 1024 * 1024) {
+      hash.update(fileBytes.get(offset + 1, Math.min(1024 * 1024, size - offset), fileId).bytes)
+    }
+    return hash.digest('hex')
+  }
+
+  async function stageVideo(file) {
     if (!file) return null
+    const info = videoInfo.get(file.id)
+    if (!info || info.type !== 'video/mp4') return null
+    if (!info.size) {
+      const saved = savedDrive.get(file.id)
+      if (!saved) return null
+      return { orderFileId: file.id, driveId: saved.source_id, size: saved.byte_size, md5: saved.content_md5, reused: true }
+    }
+    if (!drive) return null
+    const md5 = hashOrderFile(file.id, info.size)
+    try {
+      const placed = await drive.putVideo({
+        invitationMediaId: randomUUID(),
+        orderFileId: file.id,
+        name: file.name || 'invitation.mp4',
+        mimeType: 'video/mp4',
+        size: info.size,
+        md5,
+        read: (offset, length) => fileBytes.get(offset + 1, length, file.id).bytes,
+      })
+      if (placed.size !== info.size || placed.md5 !== md5) return null
+      return { orderFileId: file.id, driveId: placed.id, size: info.size, md5, reused: false }
+    } catch (error) {
+      console.error('청첩장 영상을 드라이브에 올리지 못했습니다. 서버 파일을 그대로 연결합니다.')
+      return null
+    }
+  }
+
+  async function stageVideos(files) {
+    const staged = new Map()
+    for (const file of files) {
+      if (!file || staged.has(file.id)) continue
+      const place = await stageVideo(file)
+      if (place) staged.set(file.id, place)
+    }
+    return staged
+  }
+
+  function linkFile(file, invitationId, staged) {
+    if (!file) return null
+    const place = staged?.get(file.id)
     const mediaId = randomUUID()
+    if (place) {
+      if (!linkDrive.run(mediaId, invitationId, place.driveId, place.size, place.md5, file.id).changes) {
+        throw new OrderError(409, '청첩장에 연결할 파일을 찾지 못했습니다.')
+      }
+      return { id: mediaId, name: file.name }
+    }
     if (!linkMedia.run(mediaId, invitationId, file.id).changes) {
       throw new OrderError(409, '청첩장에 연결할 파일을 찾지 못했습니다.')
     }
     return { id: mediaId, name: file.name }
   }
 
-  function createDraft(req, res, id) {
+  function clearStaged(staged) {
+    for (const place of staged.values()) clearVideoBytes.run(place.orderFileId)
+  }
+
+  function retireReplacedDrive(invitationId, staged) {
+    const keep = new Set([...staged.values()].map(place => place.driveId))
+    for (const row of invitationDriveFiles.all(invitationId)) {
+      if (!keep.has(row.source_id)) queueDriveRetire(db, row.source_id)
+    }
+  }
+
+  async function createDraft(req, res, id) {
     if (!sameSite(req)) throw new OrderError(403, '관리자 화면에서 만들어 주세요.')
     const order = requireOrder(id)
     const makeNew = new URL(req.url, 'http://localhost').searchParams.get('new') === '1'
@@ -852,21 +934,28 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       photos: [],
       photoPositions: [],
     }
+    const staged = await stageVideos([
+      ...gallery, oneFile(id, 'main'), oneFile(id, 'ending'), oneFile(id, 'map-pin'),
+      oneFile(id, 'groom-portrait'), oneFile(id, 'bride-portrait'),
+      oneFile(id, 'assembled-video') || oneFile(id, 'invitation-video'), poster,
+      oneFile(id, 'groom-video'), oneFile(id, 'bride-video'),
+      oneFile(id, 'groom-card'), oneFile(id, 'bride-card'),
+    ])
     db.exec('BEGIN IMMEDIATE')
     try {
-      draft.photos = gallery.map(file => linkFile(file, invitationId))
+      draft.photos = gallery.map(file => linkFile(file, invitationId, staged))
       draft.photoPositions = draft.photos.map(() => [50, 50])
-      draft.cover = linkFile(oneFile(id, 'main'), invitationId)
-      draft.ending = linkFile(oneFile(id, 'ending'), invitationId)
-      draft.mapPin = linkFile(oneFile(id, 'map-pin'), invitationId)
-      draft.groomPortrait = linkFile(oneFile(id, 'groom-portrait'), invitationId)
-      draft.bridePortrait = linkFile(oneFile(id, 'bride-portrait'), invitationId)
-      draft.video = linkFile(oneFile(id, 'assembled-video') || oneFile(id, 'invitation-video'), invitationId)
-      draft.videoPoster = linkFile(poster, invitationId)
-      draft.groomProfileVideo = linkFile(oneFile(id, 'groom-video'), invitationId)
-      draft.brideProfileVideo = linkFile(oneFile(id, 'bride-video'), invitationId)
-      draft.groomProfileImage = linkFile(oneFile(id, 'groom-card'), invitationId)
-      draft.brideProfileImage = linkFile(oneFile(id, 'bride-card'), invitationId)
+      draft.cover = linkFile(oneFile(id, 'main'), invitationId, staged)
+      draft.ending = linkFile(oneFile(id, 'ending'), invitationId, staged)
+      draft.mapPin = linkFile(oneFile(id, 'map-pin'), invitationId, staged)
+      draft.groomPortrait = linkFile(oneFile(id, 'groom-portrait'), invitationId, staged)
+      draft.bridePortrait = linkFile(oneFile(id, 'bride-portrait'), invitationId, staged)
+      draft.video = linkFile(oneFile(id, 'assembled-video') || oneFile(id, 'invitation-video'), invitationId, staged)
+      draft.videoPoster = linkFile(poster, invitationId, staged)
+      draft.groomProfileVideo = linkFile(oneFile(id, 'groom-video'), invitationId, staged)
+      draft.brideProfileVideo = linkFile(oneFile(id, 'bride-video'), invitationId, staged)
+      draft.groomProfileImage = linkFile(oneFile(id, 'groom-card'), invitationId, staged)
+      draft.brideProfileImage = linkFile(oneFile(id, 'bride-card'), invitationId, staged)
       for (const field of optionalText) if (draft[field] === undefined) draft[field] = ''
       insertInvitation.run(invitationId, JSON.stringify(draft), now)
       linkInvitation.run(invitationId, now, id)
@@ -876,6 +965,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       db.exec('ROLLBACK')
       throw error
     }
+    clearStaged(staged)
     json(res, 201, { invitationId, existed: false })
   }
 
@@ -985,14 +1075,14 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     json(res, 200, { sent: true, configured: true, customerNotifiedAt: now })
   }
 
-  function markDelivered(req, res, id) {
+  async function markDelivered(req, res, id) {
     if (!sameSite(req)) throw new OrderError(403, '관리자 화면에서 표시해 주세요.')
     const order = requireOrder(id)
     deliveryLinks(req, order)
     const now = Date.now()
     markNotified.run(now, now, id)
     insertEvent.run(id, 'delivered', 'manual', now)
-    detail(req, res, id)
+    await detail(req, res, id)
   }
 
   async function readJson(req) {
@@ -1157,7 +1247,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     const existing = filesFor.all(id).filter(file => file.role === 'character-draft')
     if (!replace && existing.length >= 2) throw new OrderError(409, '시안은 2장까지입니다. 바꾸려면 replace에 기존 시안 id를 넣어 주세요.')
     if (replace && !existing.some(file => file.id === replace)) throw new OrderError(404, '바꿀 시안을 찾을 수 없습니다.')
-    if (replace && fileInUse.get(replace)) throw new OrderError(409, '청첩장에 연결된 파일은 여기서 바꿀 수 없습니다.')
+    if (replace && fileInUse.get(replace, replace)) throw new OrderError(409, '청첩장에 연결된 파일은 여기서 바꿀 수 없습니다.')
     const now = Date.now()
     const fileId = randomUUID()
     const position = replace ? existing.find(file => file.id === replace).position : existing.length
@@ -1194,7 +1284,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
         }, id, { markDelivery: false })
       }
     }
-    detail(req, res, id)
+    await detail(req, res, id)
   }
 
   function asset(orderId, ...roles) {
@@ -1205,7 +1295,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
     return null
   }
 
-  function deliverOrder(req, res, id) {
+  async function deliverOrder(req, res, id) {
     if (!sameSite(req)) throw new OrderError(403, '관리자 화면에서 전달해 주세요.')
     const order = requireOrder(id)
     if (!['producing', 'revision_requested'].includes(order.status)) {
@@ -1250,22 +1340,30 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       photos: [],
       photoPositions: [],
     }
+    const staged = await stageVideos([
+      ...gallery, cover, video, poster, groomCard, brideCard,
+      asset(id, 'groom-portrait'), asset(id, 'bride-portrait'), asset(id, 'ending'), asset(id, 'map-pin'),
+      asset(id, 'groom-video'), asset(id, 'bride-video'),
+    ])
     db.exec('BEGIN IMMEDIATE')
     try {
-      if (alive) deleteMedia.run(invitationId)
-      draft.photos = gallery.map(file => linkFile(file, invitationId))
+      if (alive) {
+        retireReplacedDrive(invitationId, staged)
+        deleteMedia.run(invitationId)
+      }
+      draft.photos = gallery.map(file => linkFile(file, invitationId, staged))
       draft.photoPositions = draft.photos.map(() => [50, 50])
-      draft.cover = linkFile(cover, invitationId)
-      draft.video = linkFile(video, invitationId)
-      draft.videoPoster = linkFile(poster, invitationId)
-      draft.groomProfileImage = linkFile(groomCard, invitationId)
-      draft.brideProfileImage = linkFile(brideCard, invitationId)
-      draft.groomPortrait = linkFile(asset(id, 'groom-portrait'), invitationId)
-      draft.bridePortrait = linkFile(asset(id, 'bride-portrait'), invitationId)
-      draft.ending = linkFile(asset(id, 'ending'), invitationId)
-      draft.mapPin = linkFile(asset(id, 'map-pin'), invitationId)
-      draft.groomProfileVideo = linkFile(asset(id, 'groom-video'), invitationId)
-      draft.brideProfileVideo = linkFile(asset(id, 'bride-video'), invitationId)
+      draft.cover = linkFile(cover, invitationId, staged)
+      draft.video = linkFile(video, invitationId, staged)
+      draft.videoPoster = linkFile(poster, invitationId, staged)
+      draft.groomProfileImage = linkFile(groomCard, invitationId, staged)
+      draft.brideProfileImage = linkFile(brideCard, invitationId, staged)
+      draft.groomPortrait = linkFile(asset(id, 'groom-portrait'), invitationId, staged)
+      draft.bridePortrait = linkFile(asset(id, 'bride-portrait'), invitationId, staged)
+      draft.ending = linkFile(asset(id, 'ending'), invitationId, staged)
+      draft.mapPin = linkFile(asset(id, 'map-pin'), invitationId, staged)
+      draft.groomProfileVideo = linkFile(asset(id, 'groom-video'), invitationId, staged)
+      draft.brideProfileVideo = linkFile(asset(id, 'bride-video'), invitationId, staged)
       const serialized = JSON.stringify(draft)
       writeInvitation.run(invitationId, serialized, serialized, now)
       linkInvitation.run(invitationId, now, id)
@@ -1276,6 +1374,8 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       db.exec('ROLLBACK')
       throw error
     }
+    clearStaged(staged)
+    await flushDriveRetire(db, drive)
     const saved = readOrder.get(id)
     const guestUrl = originFor(req, '/w/' + invitationId)
     let manageKey = accessKey.get(invitationId)?.key
@@ -1351,6 +1451,17 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
   const mailPath = /^\/api\/admin\/orders\/([0-9a-f-]{36})\/send-link$/
   const deliveredPath = /^\/api\/admin\/orders\/([0-9a-f-]{36})\/mark-delivered$/
 
+  async function moveVideosToDrive(req, res) {
+    if (!sameSite(req)) throw new OrderError(403, '관리자 화면에서 실행해 주세요.')
+    if (!drive) {
+      throw new OrderError(409, '드라이브가 설정되지 않았습니다. ORDER_DRIVE_CLIENT_ID, ORDER_DRIVE_CLIENT_SECRET, ORDER_DRIVE_REFRESH_TOKEN을 넣은 뒤 다시 실행하세요.')
+    }
+    const limit = Number(new URL(req.url, 'http://localhost').searchParams.get('limit') || 1)
+    const result = await migrateInvitationVideos({ db, drive, limit })
+    await flushDriveRetire(db, drive)
+    json(res, 200, { configured: true, ...result })
+  }
+
   return async (req, res, path) => {
     try {
       const card = /^\/api\/orders\/(?:access\/([a-f0-9]{32})\/)?card\/(start|verify)$/.exec(path)
@@ -1396,8 +1507,12 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
         await backfillSheet(req, res)
         return true
       }
+      if (path === '/api/admin/orders/drive-videos' && req.method === 'POST') {
+        await moveVideosToDrive(req, res)
+        return true
+      }
       if (path === '/api/admin/orders' && req.method === 'GET') {
-        list(req, res)
+        await list(req, res)
         return true
       }
       const photos = photosPath.exec(path)
@@ -1417,7 +1532,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       }
       const order = orderPath.exec(path)
       if (order && req.method === 'GET') {
-        detail(req, res, order[1])
+        await detail(req, res, order[1])
         return true
       }
       if (order && req.method === 'PUT') {
@@ -1426,7 +1541,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       }
       const draft = draftPath.exec(path)
       if (draft && req.method === 'POST') {
-        createDraft(req, res, draft[1])
+        await createDraft(req, res, draft[1])
         return true
       }
       const characterDrafts = /^\/api\/admin\/orders\/([0-9a-f-]{36})\/character-drafts$/.exec(path)
@@ -1436,7 +1551,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       }
       const deliver = /^\/api\/admin\/orders\/([0-9a-f-]{36})\/deliver$/.exec(path)
       if (deliver && req.method === 'POST') {
-        deliverOrder(req, res, deliver[1])
+        await deliverOrder(req, res, deliver[1])
         return true
       }
       const mail = mailPath.exec(path)
@@ -1446,7 +1561,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange }) {
       }
       const delivered = deliveredPath.exec(path)
       if (delivered && req.method === 'POST') {
-        markDelivered(req, res, delivered[1])
+        await markDelivered(req, res, delivered[1])
         return true
       }
       if (path === '/api/orders' || path === '/api/orders/lookup' || path === '/api/order-info' || path.startsWith('/api/orders/access/') || path.startsWith('/api/admin/orders')) {

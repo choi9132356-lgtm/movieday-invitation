@@ -48,7 +48,7 @@ ${gallery ? '<section><h2>우리의 순간</h2><div class="gallery">' + gallery 
 </main></body></html>`
 }
 
-export async function downloadKeepsake({ databasePath, id, res, json }) {
+export async function downloadKeepsake({ databasePath, id, res, json, drive = null }) {
   const db = new DatabaseSync(databasePath, { readOnly: true })
   try {
     // Hold a read snapshot while streaming so edits and deletions cannot change the exported files.
@@ -56,7 +56,7 @@ export async function downloadKeepsake({ databasePath, id, res, json }) {
     const published = db.prepare('SELECT published FROM invitations WHERE id = ?').get(id)?.published
     if (!published) return json(res, 404, { error: '공개된 청첩장을 찾을 수 없습니다.' })
     const draft = JSON.parse(published)
-    const storedMedia = openMedia(db)
+    const storedMedia = openMedia(db, drive)
     const files = []
     function include(media, basename) {
       if (!media) return null
@@ -64,9 +64,9 @@ export async function downloadKeepsake({ databasePath, id, res, json }) {
       const extension = extensions.get(item?.type)
       if (!extension) return null
       const name = 'media/' + basename + '.' + extension
-      files.push({ name, size: item.size, *chunks() {
+      files.push({ name, size: item.size, async *chunks() {
         for (let offset = 0; offset < item.size; offset += 1024 * 1024) {
-          yield item.read(offset + 1, Math.min(1024 * 1024, item.size - offset))
+          yield await item.read(offset + 1, Math.min(1024 * 1024, item.size - offset))
         }
       } })
       return name
