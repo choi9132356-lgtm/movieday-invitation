@@ -16,6 +16,7 @@ import {
 import { mediaSources } from './media-store.js'
 import { flushDriveRetire, queueDriveRetire } from './drive.js'
 import { migrateInvitationVideos } from './drive-migrate.js'
+import { migrateRemainingFiles, storeProductionImageOnDrive } from './archive-drive.js'
 import { customerPhotoSql, migrateCustomerPhotos, storeCustomerPhotoOnDrive } from './photo-drive.js'
 import { zipEntries } from './zip.js'
 import { Readable } from 'node:stream'
@@ -301,6 +302,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     if (!orderFileColumns.some(column => column.name === name)) db.exec(`ALTER TABLE order_files ADD COLUMN ${ddl}`)
   }
   db.exec(`CREATE INDEX IF NOT EXISTS order_files_drive ON order_files(drive_file_id) WHERE drive_file_id IS NOT NULL`)
+  db.exec(`CREATE INDEX IF NOT EXISTS order_files_content_md5 ON order_files(content_md5) WHERE content_md5 IS NOT NULL`)
   const insertFile = db.prepare(`INSERT INTO order_files (id, order_id, role, name, type, contents, position, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
   const insertEvent = db.prepare('INSERT INTO order_events (order_id, kind, detail, created_at) VALUES (?, ?, ?, ?)')
@@ -817,7 +819,20 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
       db.exec('ROLLBACK')
       throw error
     }
+    if (image) await mirrorProductionFile(id, fileId)
     await detail(req, res, id)
+  }
+
+  async function mirrorProductionFile(orderId, fileId) {
+    if (!drive?.putPhoto) return
+    try {
+      const order = readOrder.get(orderId)
+      const row = db.prepare(`SELECT id, role, name, type, length(contents) AS size FROM order_files WHERE id = ? AND order_id = ?`).get(fileId, orderId)
+      if (!row?.size || String(row.type || '').startsWith('video/')) return
+      await storeProductionImageOnDrive({ db, drive, file: row, orderNumber: order?.number || orderId })
+    } catch (error) {
+      console.error('제작 이미지를 드라이브에 올리지 못했습니다. 서버 파일을 그대로 둡니다.')
+    }
   }
 
   function byteBounds(header, size) {
@@ -829,15 +844,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     return { start, end }
   }
 
-  async function downloadFile(req, res, orderId, fileId) {
-    const info = fileInfo.get(fileId, orderId)
-    if (!info) return json(res, 404, { error: '파일을 찾을 수 없습니다.' })
-    const download = new URL(req.url, 'http://localhost').searchParams.has('download')
-    const headers = {
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
-      'Content-Disposition': contentDisposition(info.name, download),
-    }
+  async function sendStoredOrderFile(req, res, fileId, info, headers) {
     if (info.size > 0) {
       return sendRange(req, res, info.type, info.size, headers, (start, end) => res.end(fileBytes.get(start + 1, end - start + 1, fileId).bytes))
     }
@@ -853,11 +860,22 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
         if (!bytes || bytes.length !== bounds.end - bounds.start + 1) throw new Error('short drive read')
         return sendRange(req, res, info.type, info.byte_size, headers, () => res.end(bytes))
       } catch (error) {
-        console.error('드라이브 사진을 읽지 못했습니다. 서버 사본이 없습니다.')
+        console.error('드라이브 파일을 읽지 못했습니다. 서버 사본이 없습니다.')
         return json(res, 503, { error: '사진을 불러오지 못했습니다.' })
       }
     }
     return sendRange(req, res, info.type, info.size, headers, (start, end) => res.end(fileBytes.get(start + 1, end - start + 1, fileId).bytes))
+  }
+
+  async function downloadFile(req, res, orderId, fileId) {
+    const info = fileInfo.get(fileId, orderId)
+    if (!info) return json(res, 404, { error: '파일을 찾을 수 없습니다.' })
+    const download = new URL(req.url, 'http://localhost').searchParams.has('download')
+    return sendStoredOrderFile(req, res, fileId, info, {
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Disposition': contentDisposition(info.name, download),
+    })
   }
 
   async function downloadPhotos(res, id) {
@@ -1281,10 +1299,10 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     if (!info || !filesFor.all(order.id).some(file => file.id === fileId && file.role === 'character-draft')) {
       return json(res, 404, { error: '시안을 찾을 수 없습니다.' })
     }
-    return sendRange(req, res, info.type, info.size, {
+    return sendStoredOrderFile(req, res, fileId, info, {
       'Cache-Control': 'private, max-age=300',
       'X-Content-Type-Options': 'nosniff',
-    }, (start, end) => res.end(fileBytes.get(start + 1, end - start + 1, fileId).bytes))
+    })
   }
 
   async function selectDraft(req, res, token) {
@@ -1343,6 +1361,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
       db.exec('ROLLBACK')
       throw error
     }
+    await mirrorProductionFile(id, fileId)
     if (movedToSelection) {
       rememberSheet(readOrder.get(id), req)
       if (canSendMail() && order.email) {
@@ -1549,6 +1568,17 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     json(res, 200, { configured: true, ...result })
   }
 
+  async function moveRemainingToDrive(req, res) {
+    if (!sameSite(req)) throw new OrderError(403, '관리자 화면에서 실행해 주세요.')
+    if (!drive?.putPhoto) {
+      throw new OrderError(409, '드라이브가 설정되지 않았습니다. ORDER_DRIVE_CLIENT_ID, ORDER_DRIVE_CLIENT_SECRET, ORDER_DRIVE_REFRESH_TOKEN을 넣은 뒤 다시 실행하세요.')
+    }
+    const limit = Number(new URL(req.url, 'http://localhost').searchParams.get('limit') || 1)
+    const result = await migrateRemainingFiles({ db, drive, limit })
+    await flushDriveRetire(db, drive)
+    json(res, 200, { configured: true, ...result })
+  }
+
   return async (req, res, path) => {
     try {
       const card = /^\/api\/orders\/(?:access\/([a-f0-9]{32})\/)?card\/(start|verify)$/.exec(path)
@@ -1584,7 +1614,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
           return true
         }
         if (fileId && req.method === 'GET') {
-          publicFile(req, res, token, fileId)
+          await publicFile(req, res, token, fileId)
           return true
         }
         json(res, 405, { error: '지원하지 않는 요청입니다.' })
@@ -1600,6 +1630,10 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
       }
       if (path === '/api/admin/orders/drive-photos' && req.method === 'POST') {
         await movePhotosToDrive(req, res)
+        return true
+      }
+      if (path === '/api/admin/orders/drive-files' && req.method === 'POST') {
+        await moveRemainingToDrive(req, res)
         return true
       }
       if (path === '/api/admin/orders' && req.method === 'GET') {

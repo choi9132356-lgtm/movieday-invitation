@@ -1,11 +1,12 @@
 // Public URLs stay /api/media/<id>. The row records where the bytes live:
-// - blob: media.contents. Existing invitation copies, and later couple or admin uploads.
+// - blob: media.contents. A server copy of an invitation file. New uploads leave this only when Drive
+//   cannot store them.
 // - order_file: the order_files row in source_id. A server copy is served while it still has bytes.
-//   Customer photos can move to a private Drive file recorded on that row. When the server copy is
-//   gone, the Drive file is read instead. Production images stay on the server.
-// - drive: a private Google Drive file in source_id. Finished videos and couple-added photos use this.
-//   byte_size is the verified length. local_file_id or media.contents is the fallback when Drive cannot
-//   be read and that server copy is still present.
+//   Customer photos and production images can move to a private Drive file recorded on that row.
+//   When the server copy is gone, the Drive file is read instead.
+// - drive: a private Google Drive file in source_id. Finished videos, invitation images, and
+//   couple-added photos use this. byte_size is the verified length. local_file_id or media.contents
+//   is the fallback when Drive cannot be read and that server copy is still present.
 export const mediaSources = {
   blob: 'blob',
   orderFile: 'order_file',
@@ -24,6 +25,7 @@ export function ensureMediaStorage(db) {
   add('local_file_id', 'local_file_id TEXT')
   db.exec(`CREATE INDEX IF NOT EXISTS media_order_file ON media(source_id) WHERE source_kind = 'order_file'`)
   db.exec(`CREATE INDEX IF NOT EXISTS media_local_file ON media(local_file_id) WHERE local_file_id IS NOT NULL`)
+  db.exec(`CREATE INDEX IF NOT EXISTS media_content_md5 ON media(content_md5) WHERE content_md5 IS NOT NULL`)
 }
 
 export function openMedia(db, drive) {
