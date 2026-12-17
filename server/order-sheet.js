@@ -1,8 +1,8 @@
 import { createSign } from 'node:crypto'
 import { statusLabel } from '../src/order-shared.js'
 
-// The Gmail refresh token in this app only has gmail.send. Sheets is a
-// different API, so writes use a service account the owner shares the
+// The Gmail refresh token in this app has gmail.send and userinfo.email.
+// Sheets is a different API, so writes use a service account the owner shares the
 // spreadsheet with. An empty ORDER_SHEET_ID disables every write.
 
 const timeoutMsDefault = 10_000
