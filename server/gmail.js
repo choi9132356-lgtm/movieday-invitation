@@ -8,8 +8,12 @@ const mailContext = new AsyncLocalStorage()
 let fallbackDirectory = process.env.DATA_DIR || '.invitation-data'
 
 const gmailSendScope = 'https://www.googleapis.com/auth/gmail.send'
+const userinfoEmailScope = 'https://www.googleapis.com/auth/userinfo.email'
+const gmailScopes = gmailSendScope + ' ' + userinfoEmailScope
+const userinfoUrl = 'https://www.googleapis.com/oauth2/v2/userinfo'
 const stateTtlMs = 10 * 60 * 1000
-const defaultSender = 'choi9132356@gmail.com'
+const defaultSender = 'moviedaystudio@gmail.com'
+const studioFromName = '무비데이스튜디오'
 const states = new Map()
 let accessCache = { token: '', expiresAt: 0 }
 let revoked = false
@@ -138,12 +142,25 @@ function escapeHtml(value) {
   return String(value).replace(/[&<>"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[character]))
 }
 
+function mailboxAddress(value) {
+  const email = typeof value === 'string' ? value.trim() : ''
+  if (!email || email.length > 120 || /[\r\n]/.test(email) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return ''
+  return email
+}
+
+export function senderAddress(from) {
+  const value = String(from ?? '').replace(/[\r\n]+/g, '').trim()
+  const wrapped = [...value.matchAll(/<([^<>\s]+@[^<>\s]+)>/g)]
+  if (wrapped.length) return wrapped[wrapped.length - 1][1]
+  return value
+}
+
 export function buildRfc2822({ from, to, subject, text }) {
   const boundary = 'movieday_' + randomBytes(8).toString('hex')
   const html = '<!doctype html><meta charset="utf-8"><p>' + escapeHtml(text).replace(/\r?\n/g, '<br>\n') + '</p>'
   const encoded = value => Buffer.from(value, 'utf8').toString('base64').replace(/.{1,76}/g, '$&\r\n')
   const lines = [
-    'From: ' + encodeHeader('무비데이스튜디오') + ' <' + from + '>',
+    'From: ' + encodeHeader(studioFromName) + ' <' + senderAddress(from) + '>',
     'To: ' + to,
     'Subject: ' + encodeHeader(subject),
     'MIME-Version: 1.0',
@@ -217,7 +234,7 @@ async function accessToken() {
 export async function sendViaGmail({ to, subject, text }) {
   const credentials = gmailCredentials()
   const token = await accessToken()
-  const from = credentials.sender || defaultSender
+  const from = senderAddress(credentials.sender || defaultSender)
   await gmailFetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
@@ -263,6 +280,19 @@ function clientSuffix(clientId) {
   return clientId.slice(-6)
 }
 
+async function connectedMailbox(token) {
+  if (!token) return ''
+  try {
+    const info = await gmailFetch(userinfoUrl, {
+      headers: { Authorization: 'Bearer ' + token },
+    })
+    return mailboxAddress(info?.email)
+  } catch (error) {
+    console.error('지메일 계정 주소를 읽지 못했습니다.', error.responseCode || '', String(error.message || '').slice(0, 150))
+    return ''
+  }
+}
+
 export function createGmailRoutes({ json, sameSite, transport = () => gmailUsable() ? 'gmail-api' : 'none' }) {
   return async (req, res, path) => {
     try {
@@ -285,6 +315,10 @@ export function createGmailRoutes({ json, sameSite, transport = () => gmailUsabl
       }
       if (req.method === 'GET' && path === '/api/admin/gmail/status') {
         json(res, 200, { ...gmailStatus(), transport: transport() })
+        return true
+      }
+      if (req.method === 'POST' && path === '/api/admin/gmail/test') {
+        await sendTest(req, res)
         return true
       }
       return false
@@ -320,7 +354,7 @@ export function createGmailRoutes({ json, sameSite, transport = () => gmailUsabl
     url.searchParams.set('client_id', credentials.clientId)
     url.searchParams.set('redirect_uri', gmailRedirectUri())
     url.searchParams.set('response_type', 'code')
-    url.searchParams.set('scope', gmailSendScope)
+    url.searchParams.set('scope', gmailScopes)
     url.searchParams.set('access_type', 'offline')
     url.searchParams.set('prompt', 'consent')
     url.searchParams.set('state', state)
@@ -357,29 +391,62 @@ export function createGmailRoutes({ json, sameSite, transport = () => gmailUsabl
         token: data.access_token || '',
         expiresAt: Date.now() + Number(data.expires_in || 3600) * 1000,
       }
-      let sender = ''
-      try {
-        const profile = await gmailFetch('https://gmail.googleapis.com/gmail/v1/users/me/profile', {
-          headers: { Authorization: 'Bearer ' + accessCache.token },
-        })
-        sender = typeof profile.emailAddress === 'string' ? profile.emailAddress : ''
-      } catch {
-        sender = ''
+      const sender = await connectedMailbox(accessCache.token)
+      if (!sender) {
+        accessCache = { token: '', expiresAt: 0 }
+        htmlPage(res, 400, '메일 연결에 실패했습니다. 관리 화면에서 다시 시도해 주세요.')
+        return
       }
       const current = readGmailStore()
       writeGmailStore({
         clientId: current.clientId || credentials.clientId,
         clientSecret: current.clientSecret || credentials.clientSecret,
         refreshToken,
-        sender: sender || current.sender,
+        sender,
         disconnected: false,
       })
       revoked = false
       htmlPage(res, 200, '메일 연결이 완료됐습니다')
     } catch (error) {
+      accessCache = { token: '', expiresAt: 0 }
       console.error('지메일 연결에 실패했습니다.', error.responseCode || '', String(error.message || '').slice(0, 150))
       htmlPage(res, 400, '메일 연결에 실패했습니다. 관리 화면에서 다시 시도해 주세요.')
     }
+  }
+
+  async function sendTest(req, res) {
+    let input
+    try {
+      input = await readJson(req)
+    } catch {
+      json(res, 400, { error: '요청 본문을 확인해 주세요.' })
+      return
+    }
+    const to = mailboxAddress(input?.to)
+    if (!to) {
+      json(res, 400, { error: '받는 이메일 형식을 확인해 주세요.' })
+      return
+    }
+    if (!gmailUsable()) {
+      json(res, 409, { error: '지메일이 연결되어 있지 않습니다.' })
+      return
+    }
+    const sender = senderAddress(gmailCredentials().sender || defaultSender)
+    try {
+      await sendViaGmail({
+        to,
+        subject: '무비데이스튜디오 발신 테스트',
+        text: [
+          '무비데이스튜디오 발신 테스트입니다.',
+          '이 메일의 보낸 사람이 무비데이스튜디오 <' + sender + '> 인지 확인해 주세요.',
+        ].join('\n'),
+      })
+    } catch (error) {
+      console.error('테스트 메일을 보내지 못했습니다.', error.responseCode || '', String(error.message || '').slice(0, 150))
+      json(res, 502, { error: '테스트 메일을 보내지 못했습니다.' })
+      return
+    }
+    json(res, 200, { ok: true, sender, to })
   }
 }
 

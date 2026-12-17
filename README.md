@@ -87,7 +87,7 @@ pnpm preview
 - `ORDER_ATTEMPT_PER_HOUR` 잘못된 신청 포함 시도 상한. 없으면 30
 - `ORDER_LOOKUP_PER_HOUR` 주문 찾기 시도 상한. 없으면 10
 - 문의 채널은 `src/contacts.js` 한곳에서 바꿉니다. 배포 환경에서만 덮어쓰려면 `ORDER_INQUIRY_EMAIL`, `ORDER_INSTAGRAM_HANDLE`, `ORDER_KAKAO_OPENCHAT_URL`. 비우면 코드의 기본값(이메일, 인스타그램 DM, 카카오톡 오픈채팅)을 씁니다.
-- 고객 메일은 Gmail API(HTTPS)를 우선 사용합니다. Google Cloud에 등록할 리디렉션 URI는 `https://invite.movieday.co.kr/api/admin/gmail/callback`입니다. 다른 주소를 쓰려면 `PUBLIC_BASE_URL`을 그 주소로 맞춥니다. 클라이언트 파일과 갱신 토큰은 데이터 볼륨의 `gmail.json`(권한 600)에만 저장하고, API 응답과 로그에는 넣지 않습니다. 환경변수로 덮어쓰려면 `ORDER_GMAIL_CLIENT_ID`, `ORDER_GMAIL_CLIENT_SECRET`, `ORDER_GMAIL_REFRESH_TOKEN`입니다.
+- 고객 메일은 Gmail API(HTTPS)를 우선 사용합니다. Google Cloud에 등록할 리디렉션 URI는 `https://invite.movieday.co.kr/api/admin/gmail/callback`입니다. 다른 주소를 쓰려면 `PUBLIC_BASE_URL`을 그 주소로 맞춥니다. 동의 범위는 `https://www.googleapis.com/auth/gmail.send`와 `https://www.googleapis.com/auth/userinfo.email`입니다. 다시 연결하면 동의한 계정의 주소를 읽어 발신 주소로 저장합니다. 발신 확인은 관리자 인증으로 `POST /api/admin/gmail/test`에 `{ "to": "받을 주소" }`를 보냅니다. 클라이언트 파일과 갱신 토큰은 데이터 볼륨의 `gmail.json`(권한 600)에만 저장하고, API 응답과 로그에는 넣지 않습니다. 환경변수로 덮어쓰려면 `ORDER_GMAIL_CLIENT_ID`, `ORDER_GMAIL_CLIENT_SECRET`, `ORDER_GMAIL_REFRESH_TOKEN`입니다.
 - SMTP는 Gmail API를 쓰지 않을 때만 씁니다. `ORDER_SMTP_HOST`와 `ORDER_MAIL_FROM`이 있을 때입니다. 포트는 `ORDER_SMTP_PORT`(없으면 587, `ORDER_SMTP_SECURE=1`이면 465). 로그인은 `ORDER_SMTP_USER`, `ORDER_SMTP_PASS`. 앱 비밀번호에 섞인 공백은 보내지 않습니다. 시작 로그에는 변수 값 없이 설정 여부와 전송 경로만 나옵니다.
 - `ORDER_WEBHOOK_URL` 새 주문과 상태 변경 알림 주소. 선택
 - `ORDER_WEBHOOK_SECRET` 알림 본문 HMAC 비밀키. 주소가 있으면 필요합니다. 서명은 `X-Movieday-Signature`와 `X-Hub-Signature-256`에 같이 붙습니다.
@@ -100,7 +100,7 @@ pnpm preview
 
 주문마다 시트 `주문` 탭에 한 줄을 남깁니다. 주문이 만들어지면 줄을 추가하고, 상태가 바뀔 때마다 주문번호로 그 줄을 찾아 고칩니다. 취소된 주문도 줄을 지우지 않고 상태만 `취소`로 둡니다. 시트 요청은 약 10초 안에 끝나지 않거나 실패하면 서버 로그만 남기고, 고객 신청과 관리자 작업은 그대로 성공합니다. `ORDER_SHEET_ID`가 비어 있으면 아무 요청도 하지 않습니다.
 
-이 저장소의 지메일 연결은 `gmail.send` 권한만 있습니다. 시트 API는 그 토큰으로 호출할 수 없고, 권한을 늘리면 메일 발송 토큰에 새 동의 범위가 생깁니다. 그래서 시트는 서비스 계정을 따로 씁니다. 사장님 구글 계정 `choi9132356@gmail.com`이 시트를 만들고, 서비스 계정 이메일에 편집자로 공유합니다.
+이 저장소의 지메일 연결은 발송(`gmail.send`)과 계정 주소(`userinfo.email`)입니다. 시트 API는 그 토큰으로 호출할 수 없습니다. 그래서 시트는 서비스 계정을 따로 씁니다. 사장님 구글 계정 `choi9132356@gmail.com`이 시트를 만들고, 서비스 계정 이메일에 편집자로 공유합니다.
 
 열은 주문에 실제로 있는 값만 적습니다. 입금자명 필드는 없고 주문자 이름을 적습니다. 상품 옵션 필드도 없어 `상품/옵션`에는 `모바일 청첩장`만 들어갑니다. 금액은 원 단위 숫자입니다.
 

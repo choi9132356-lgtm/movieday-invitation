@@ -1,7 +1,7 @@
 // Customer inquiry channels. Change them here.
 // Optional env overrides: ORDER_INQUIRY_EMAIL, ORDER_INSTAGRAM_HANDLE, ORDER_KAKAO_OPENCHAT_URL.
 const contactDefaults = {
-  email: 'choi9132356@gmail.com',
+  email: 'moviedaystudio@gmail.com',
   instagramHandle: 'moviedaystudio',
   kakaoUrl: 'https://open.kakao.com/o/sIMtr0Ci',
 }
