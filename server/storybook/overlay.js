@@ -102,9 +102,6 @@
 
   var zt = null;
   var skipZoom = false;
-  var held = 0;
-  var waitingSince = 0;
-  var coverWait = 8000;
   function coverReady(){
     var img = document.querySelector('#cover img');
     if (!img || !img.complete || !img.naturalWidth) return false;
@@ -141,35 +138,19 @@
     finished = true;
     stage.style.display = 'none';
     document.documentElement.classList.remove('sb-locked');
-    document.getElementById('app').removeAttribute('aria-hidden');
-    document.getElementById('app').removeAttribute('inert');
+    var app = document.getElementById('app');
+    if (app) {
+      app.removeAttribute('aria-hidden');
+      app.removeAttribute('inert');
+    }
     window.scrollTo(0,0);
   }
 
   function tick(now){
     if (manual) return;
-    if (waitingSince && !skipZoom && coverReady()){
-      held += now - waitingSince;
-      waitingSince = 0;
-    }
-    var t = now - t0 - held;
-    if (!skipZoom && !waitingSince && t >= T.zoomStart && !coverReady()){
-      waitingSince = now;
-      held += t - T.zoomStart;
-      t = T.zoomStart;
-    }
-    if (waitingSince){
-      if (now - waitingSince >= coverWait){
-        held += now - waitingSince;
-        waitingSince = 0;
-        skipZoom = true;
-        t = T.zoomStart;
-      } else {
-        render(T.zoomStart);
-        raf = requestAnimationFrame(tick);
-        return;
-      }
-    }
+    var t = now - t0;
+    // A late invitation photo should not freeze the open book. Continue in.
+    if (!skipZoom && t >= T.zoomStart && !coverReady()) skipZoom = true;
     render(t);
     var done = skipZoom ? t >= T.zoomStart + 500 : t >= T.zoomEnd + 460;
     if (!done) raf = requestAnimationFrame(tick);
@@ -226,7 +207,7 @@
   // lock page scroll while the book covers the invitation
   document.documentElement.classList.add('sb-locked');
   var app = document.getElementById('app');
-  app.setAttribute('aria-hidden','true'); app.setAttribute('inert','');
+  if (app) { app.setAttribute('aria-hidden','true'); app.setAttribute('inert',''); }
   window.scrollTo(0,0);
   // A tap can land before this script is parsed. The early listener records it.
   window.__sbBeginOpen = open;
