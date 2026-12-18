@@ -65,12 +65,17 @@
     var openScale = 1 - (1 - spreadScale(bw)) * face;
     var shiftX = 0.5*bw*face*openScale;  // recenter on the spread (spread is scaled down to fit)
 
-    // zoom: move picture page to fill the invitation cover image area
+    // zoom: move picture page to fill the invitation cover image area.
+    // Before the cover photo can be measured, stay on the open pose (zoomP 0).
     var W = stage.clientWidth;
-    var target = zoomTarget();
-    var s = openScale + (target.scale - openScale) * zoomP;
-    var cx = shiftX * (1 - zoomP) + target.dx * zoomP;
-    var cy = target.dy * zoomP;
+    var measured = (!skipZoom && t >= T.zoomStart) ? zoomTarget() : null;
+    zoomP = measured ? zoomP : 0;
+    var targetScale = measured ? measured.scale : openScale;
+    var targetDx = measured ? measured.dx : 0;
+    var targetDy = measured ? measured.dy : 0;
+    var s = openScale + (targetScale - openScale) * zoomP;
+    var cx = shiftX * (1 - zoomP) + targetDx * zoomP;
+    var cy = targetDy * zoomP;
     rx = rx * (1 - zoomP); ry = ry * (1 - zoomP); rz = rz * (1 - zoomP);
     var sc = s * (1 - 0.015*press);
     book.style.transform = 'translate(-50%,-50%) translate(' + cx.toFixed(2) + 'px,' + cy.toFixed(2) + 'px) rotateX(' + rx.toFixed(2) + 'deg) rotateY(' + ry.toFixed(2) + 'deg) rotateZ(' + rz.toFixed(2) + 'deg) scale(' + sc.toFixed(4) + ')';
@@ -83,8 +88,9 @@
     ground.style.opacity = (1 - zoomP).toFixed(3);
     prompt.style.opacity = (1 - seg(t,0,300)).toFixed(3);
 
-    // fade book into the real invitation
-    var fade = seg(t, T.zoomEnd - 60, T.zoomEnd + 440);
+    // fade book into the real invitation. If the cover never becomes measurable,
+    // fade from the open pose instead of waiting on the book.
+    var fade = skipZoom ? seg(t, T.zoomStart, T.zoomStart + 500) : seg(t, T.zoomEnd - 60, T.zoomEnd + 440);
     book.style.opacity = (1 - fade).toFixed(3);
     stage.style.opacity = (1 - easeOut(fade)).toFixed(3);
   }
@@ -95,8 +101,19 @@
   }
 
   var zt = null;
+  var skipZoom = false;
+  var held = 0;
+  var waitingSince = 0;
+  var coverWait = 8000;
+  function coverReady(){
+    var img = document.querySelector('#cover img');
+    if (!img || !img.complete || !img.naturalWidth) return false;
+    var box = img.getBoundingClientRect();
+    return box.width >= 20 && box.height >= 20;
+  }
   function zoomTarget(){
     if (zt) return zt;
+    if (!coverReady()) return null;
     // measure with the book untransformed, facing the camera, at scale 1
     var prev = book.style.transform, prevO = book.style.opacity;
     book.style.opacity = 0;
@@ -104,6 +121,7 @@
     var pg = document.getElementById('picPage').getBoundingClientRect();
     var pc = document.querySelector('#picPage .pic').getBoundingClientRect();
     book.style.transform = prev; book.style.opacity = prevO;
+    if (!pc.width) return null;
     var img = document.querySelector('#cover img').getBoundingClientRect();
     var bw = book.offsetWidth;
     var scale = img.width / pc.width;
@@ -130,9 +148,31 @@
 
   function tick(now){
     if (manual) return;
-    var t = now - t0;
+    if (waitingSince && !skipZoom && coverReady()){
+      held += now - waitingSince;
+      waitingSince = 0;
+    }
+    var t = now - t0 - held;
+    if (!skipZoom && !waitingSince && t >= T.zoomStart && !coverReady()){
+      waitingSince = now;
+      held += t - T.zoomStart;
+      t = T.zoomStart;
+    }
+    if (waitingSince){
+      if (now - waitingSince >= coverWait){
+        held += now - waitingSince;
+        waitingSince = 0;
+        skipZoom = true;
+        t = T.zoomStart;
+      } else {
+        render(T.zoomStart);
+        raf = requestAnimationFrame(tick);
+        return;
+      }
+    }
     render(t);
-    if (t < T.zoomEnd + 460) raf = requestAnimationFrame(tick);
+    var done = skipZoom ? t >= T.zoomStart + 500 : t >= T.zoomEnd + 460;
+    if (!done) raf = requestAnimationFrame(tick);
     else finish();
   }
 
@@ -168,8 +208,9 @@
   }
 
   function open(){
-    if (opened) return;
+    if (opened || finished) return;
     opened = true;
+    if (window.__sbDisarm) window.__sbDisarm();
     stage.style.cursor = 'default';
     if (reduce.matches){
       prompt.style.opacity = 0;
@@ -187,20 +228,13 @@
   var app = document.getElementById('app');
   app.setAttribute('aria-hidden','true'); app.setAttribute('inert','');
   window.scrollTo(0,0);
-  var ready = false;
-  function whenReady(cb){
-    (function chk(){
-      var img = document.querySelector('#cover img');
-      if (img && img.complete && img.naturalWidth && document.fonts.status === 'loaded'){ ready = true; cb && cb(); }
-      else setTimeout(chk, 60);
-    })();
-  }
-  var pending = false;
-  function tryOpen(){ if (!ready){ pending = true; return; } open(); }
-  whenReady(function(){ if (pending){ pending = false; open(); } });
-  stage.addEventListener('click', tryOpen);
-  stage.addEventListener('keydown', function(e){ if (e.key==='Enter' || e.key===' ') { e.preventDefault(); tryOpen(); } });
+  // A tap can land before this script is parsed. The early listener records it.
+  window.__sbBeginOpen = open;
+  stage.addEventListener('pointerdown', function(event){ if (event.button) return; open(); });
+  stage.addEventListener('click', open);
+  stage.addEventListener('keydown', function(e){ if (e.key==='Enter' || e.key===' ') { e.preventDefault(); open(); } });
   setClosed();
+  if (window.__sbWantOpen) open();
 
   // hooks for sample recording / screenshots
   window.__storybook = {
