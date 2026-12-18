@@ -16,15 +16,17 @@ test('the site root redirects to the order page and the sample stays at /sample'
   assert.equal(resolvePublicPath('/w/123e4567-e89b-12d3-a456-426614174000').type, 'invitation')
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
   const splash = html.match(/<script>([^<]+)<\/script>/)[1]
-  const shows = pathname => {
-    let shown = false
+  const classes = pathname => {
+    const added = []
     const location = { pathname }
-    const document = { documentElement: { classList: { add(name) { if (name === 'mv-splash') shown = true } } } }
+    const document = { documentElement: { classList: { add(name) { added.push(name) } } } }
     new Function('location', 'document', splash)(location, document)
-    return shown
+    return added
   }
-  assert.equal(shows('/'), false)
-  assert.equal(shows('/order'), false)
-  assert.equal(shows('/w/123e4567-e89b-12d3-a456-426614174000'), true)
-  assert.equal(shows('/sample'), true)
+  assert.deepEqual(classes('/'), [])
+  assert.deepEqual(classes('/order'), [])
+  assert.deepEqual(classes('/admin'), [])
+  assert.deepEqual(classes('/w/123e4567-e89b-12d3-a456-426614174000'), ['mv-splash'])
+  assert.deepEqual(classes('/sample'), ['sb-locked'])
+  assert.deepEqual(classes('/sample/'), ['sb-locked'])
 })

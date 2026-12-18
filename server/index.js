@@ -9,6 +9,7 @@ import { invitationHtml } from './invitation-html.js'
 import { logMailEnv } from './mail.js'
 import { logOrderSheetEnv } from './order-sheet.js'
 import { orderPreviewHtml } from './order-preview.js'
+import { sampleStorybookHtml } from './storybook-overlay.js'
 
 logMailEnv()
 logOrderSheetEnv()
@@ -59,6 +60,18 @@ async function staticPage(req, res) {
     }
     if (route.type === 'redirect') headers.Location = route.location
     res.writeHead(route.type === 'redirect' ? 302 : 200, headers)
+    return res.end(req.method === 'HEAD' ? undefined : body)
+  }
+  if (path.replace(/\/$/, '') === '/sample') {
+    const template = await readFile(resolve(root, 'index.html'), 'utf8')
+    const html = sampleStorybookHtml(template)
+    const body = Buffer.from(html)
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Length': body.length,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    })
     return res.end(req.method === 'HEAD' ? undefined : body)
   }
   const appPage = route.type === 'app'
