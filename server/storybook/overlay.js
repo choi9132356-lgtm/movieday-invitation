@@ -53,8 +53,12 @@
 
     var coverA = -178 * coverP;
     var flyA = -176 * flyP;
+    // Closed, the cover sits above the flyleaf. After the flyleaf crosses the
+    // spine it has to sit above the opened cover, or the cover's inner face
+    // clips through the left page.
+    var flyZ = flyA < -90 ? 6 : 2;
     cover.style.transform = 'translateZ(5px) rotateY(' + coverA.toFixed(2) + 'deg)';
-    fly.style.transform = 'translateZ(2px) rotateY(' + flyA.toFixed(2) + 'deg)';
+    fly.style.transform = 'translateZ(' + flyZ + 'px) rotateY(' + flyA.toFixed(2) + 'deg)';
 
     // book turns to face camera and recenters as it opens (open spread is twice as wide)
     var face = easeInOut(seg(t,T.coverStart,T.coverEnd));
