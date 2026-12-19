@@ -56,3 +56,22 @@ test('the storybook opening is injected into the sample document only', () => {
   assert.match(sample, /Once upon a time/)
   assert.equal(sample.split('id="sbStorybook"').length - 1, 1)
 })
+
+test('the opened sample book keeps the flyleaf above the cover', () => {
+  const sample = sampleStorybookHtml(template)
+  const css = readFileSync(new URL('./storybook/overlay.css', import.meta.url), 'utf8')
+  const stage = readFileSync(new URL('./storybook/overlay-stage.html', import.meta.url), 'utf8')
+  const script = readFileSync(new URL('./storybook/overlay.js', import.meta.url), 'utf8')
+
+  assert.equal(css.includes('.cover-leaf{z-index'), false)
+  assert.match(script, /var flyZ = flyA < -90 \? 6 : 2/)
+  assert.match(script, /translateZ\(' \+ flyZ \+ 'px\) rotateY\('/)
+  assert.match(script, /fly\.style\.transform = 'translateZ\(2px\) rotateY\(0deg\)'/)
+  assert.match(script, /cover\.style\.transform = 'translateZ\(5px\) rotateY\(' \+ coverA/)
+  assert.equal(stage.includes('alt=""> alt=""'), false)
+  assert.match(stage, /<img id="sbPic" alt="">/)
+  assert.match(stage, /class="f b fly-back"><div class="fb-frame"><\/div><div class="shade"><\/div>/)
+  assert.equal(stage.includes('fb-text'), false)
+  assert.equal(sample.includes('sbStorybook'), true)
+  assert.equal(invitationHtml(template, '123e4567-e89b-12d3-a456-426614174000', customer).includes('flyZ'), false)
+})
