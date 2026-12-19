@@ -12,39 +12,38 @@
   var fadeWatch = 0;
   var VIDEO_W = 720;
   var VIDEO_H = 1280;
-  // Full right-hand page in normalized video space: t, TL, TR, BR, BL,
-  // then the swinging cover's free edge at the page top and bottom.
-  // The card stays mapped to the whole page, including the part still
-  // hidden under the cover, so the invitation keeps its printed aspect.
+  // Full right-hand page in normalized video space:
+  // t, left, top, right, bottom, coverTopX, coverBotX.
+  // The card uses one uniform scale from the page size. Cover edges are
+  // independent, so the invitation is uncovered without changing aspect.
   var PAGE_TRACK = [
-    [2.10, 0.069, 0.309, 0.822, 0.319, 0.844, 0.848, 0.064, 0.847, 0.767, 0.806],
-    [2.20, 0.064, 0.303, 0.833, 0.312, 0.856, 0.853, 0.058, 0.852, 0.736, 0.769],
-    [2.30, 0.056, 0.297, 0.842, 0.306, 0.864, 0.858, 0.050, 0.856, 0.694, 0.731],
-    [2.40, 0.050, 0.289, 0.850, 0.298, 0.872, 0.863, 0.044, 0.861, 0.636, 0.672],
-    [2.50, 0.044, 0.281, 0.858, 0.291, 0.881, 0.866, 0.039, 0.864, 0.594, 0.631],
-    [2.60, 0.039, 0.275, 0.867, 0.283, 0.889, 0.869, 0.033, 0.867, 0.561, 0.586],
-    [2.70, 0.036, 0.269, 0.875, 0.277, 0.897, 0.872, 0.031, 0.870, 0.492, 0.525],
-    [2.80, 0.039, 0.263, 0.881, 0.270, 0.903, 0.877, 0.033, 0.875, 0.428, 0.444],
-    [2.90, 0.078, 0.256, 0.886, 0.264, 0.908, 0.880, 0.067, 0.878, 0.347, 0.369],
-    [2.95, 0.156, 0.253, 0.883, 0.261, 0.906, 0.881, 0.144, 0.880, 0.308, 0.331],
-    [3.00, 0.239, 0.252, 0.881, 0.258, 0.903, 0.883, 0.228, 0.881, 0.283, 0.303],
-    [3.05, 0.217, 0.248, 0.883, 0.255, 0.906, 0.886, 0.206, 0.884, 0.000, 0.000],
-    [3.10, 0.169, 0.244, 0.886, 0.250, 0.908, 0.889, 0.158, 0.887, 0.000, 0.000],
-    [3.15, 0.144, 0.241, 0.889, 0.247, 0.911, 0.891, 0.133, 0.889, 0.000, 0.000],
-    [3.20, 0.125, 0.237, 0.889, 0.244, 0.911, 0.892, 0.114, 0.891, 0.000, 0.000],
-    [3.30, 0.092, 0.230, 0.897, 0.236, 0.919, 0.895, 0.081, 0.894, 0.000, 0.000],
-    [3.50, 0.072, 0.217, 0.906, 0.223, 0.931, 0.900, 0.061, 0.898, 0.000, 0.000],
-    [3.80, 0.050, 0.189, 0.922, 0.195, 0.953, 0.912, 0.036, 0.911, 0.000, 0.000],
-    [4.00, 0.039, 0.173, 0.939, 0.180, 0.967, 0.919, 0.025, 0.917, 0.000, 0.000],
-    [4.30, 0.014, 0.142, 0.967, 0.148, 0.986, 0.939, 0.006, 0.938, 0.000, 0.000],
-    [4.50, 0.003, 0.125, 0.975, 0.131, 0.992, 0.950, 0.000, 0.948, 0.000, 0.000],
-    [4.60, 0.000, 0.111, 0.986, 0.117, 0.997, 0.959, 0.000, 0.958, 0.000, 0.000],
-    [5.00, 0.000, 0.069, 0.999, 0.075, 0.999, 0.978, 0.000, 0.977, 0.000, 0.000],
-    [5.20, 0.000, 0.047, 0.999, 0.053, 0.999, 0.989, 0.000, 0.988, 0.000, 0.000],
-    [5.30, 0.000, 0.033, 0.999, 0.039, 0.999, 0.995, 0.000, 0.994, 0.000, 0.000],
-    [5.45, 0.000, 0.019, 0.999, 0.025, 0.999, 1.000, 0.000, 0.998, 0.000, 0.000],
-    [5.60, 0.000, 0.008, 0.999, 0.011, 0.999, 1.000, 0.000, 1.000, 0.000, 0.000],
-    [6.04, 0.000, 0.000, 1.000, 0.000, 1.000, 1.000, 0.000, 1.000, 0.000, 0.000]
+    [2.10, 0.067, 0.310, 0.838, 0.848, 0.758, 0.798],
+    [2.20, 0.062, 0.304, 0.846, 0.853, 0.728, 0.764],
+    [2.30, 0.056, 0.298, 0.852, 0.858, 0.688, 0.726],
+    [2.40, 0.050, 0.292, 0.856, 0.862, 0.630, 0.668],
+    [2.50, 0.046, 0.285, 0.862, 0.866, 0.588, 0.626],
+    [2.60, 0.042, 0.278, 0.868, 0.870, 0.554, 0.588],
+    [2.70, 0.038, 0.271, 0.874, 0.874, 0.488, 0.520],
+    [2.80, 0.040, 0.265, 0.882, 0.878, 0.422, 0.448],
+    [2.90, 0.046, 0.258, 0.886, 0.882, 0.342, 0.370],
+    [3.00, 0.055, 0.253, 0.889, 0.885, 0.268, 0.292],
+    [3.05, 0.100, 0.250, 0.891, 0.887, 0.168, 0.188],
+    [3.10, 0.162, 0.246, 0.893, 0.890, 0.140, 0.155],
+    [3.15, 0.152, 0.243, 0.896, 0.892, 0.118, 0.132],
+    [3.20, 0.142, 0.239, 0.900, 0.895, 0.100, 0.114],
+    [3.30, 0.112, 0.232, 0.906, 0.898, 0.000, 0.000],
+    [3.50, 0.076, 0.218, 0.920, 0.904, 0.000, 0.000],
+    [3.80, 0.050, 0.194, 0.938, 0.914, 0.000, 0.000],
+    [4.00, 0.036, 0.176, 0.952, 0.922, 0.000, 0.000],
+    [4.30, 0.014, 0.146, 0.972, 0.940, 0.000, 0.000],
+    [4.50, 0.004, 0.128, 0.986, 0.950, 0.000, 0.000],
+    [4.80, 0.000, 0.092, 0.996, 0.966, 0.000, 0.000],
+    [5.00, 0.000, 0.070, 1.000, 0.978, 0.000, 0.000],
+    [5.20, 0.000, 0.046, 1.000, 0.988, 0.000, 0.000],
+    [5.30, 0.000, 0.032, 1.000, 0.994, 0.000, 0.000],
+    [5.45, 0.000, 0.016, 1.000, 1.000, 0.000, 0.000],
+    [5.60, 0.000, 0.006, 1.000, 1.000, 0.000, 0.000],
+    [6.04, 0.000, 0.000, 1.000, 1.000, 0.000, 0.000]
   ];
 
   function lock(){
@@ -119,64 +118,11 @@
     return row;
   }
 
-  function adj(m){
-    return [
-      m[4] * m[8] - m[5] * m[7], m[2] * m[7] - m[1] * m[8], m[1] * m[5] - m[2] * m[4],
-      m[5] * m[6] - m[3] * m[8], m[0] * m[8] - m[2] * m[6], m[2] * m[3] - m[0] * m[5],
-      m[3] * m[7] - m[4] * m[6], m[1] * m[6] - m[0] * m[7], m[0] * m[4] - m[1] * m[3]
-    ];
-  }
-
-  function multmm(a, b){
-    var c = [], i, j, k, sum;
-    for (i = 0; i < 3; i++) {
-      for (j = 0; j < 3; j++) {
-        sum = 0;
-        for (k = 0; k < 3; k++) sum += a[3 * i + k] * b[3 * k + j];
-        c[3 * i + j] = sum;
-      }
-    }
-    return c;
-  }
-
-  function multmv(m, v){
-    return [
-      m[0] * v[0] + m[1] * v[1] + m[2] * v[2],
-      m[3] * v[0] + m[4] * v[1] + m[5] * v[2],
-      m[6] * v[0] + m[7] * v[1] + m[8] * v[2]
-    ];
-  }
-
-  function basisToPoints(x1, y1, x2, y2, x3, y3, x4, y4){
-    var m = [x1, x2, x3, y1, y2, y3, 1, 1, 1];
-    var v = multmv(adj(m), [x4, y4, 1]);
-    return multmm(m, [v[0], 0, 0, 0, v[1], 0, 0, 0, v[2]]);
-  }
-
-  function pageMatrix(width, height, corners){
-    var src = basisToPoints(0, 0, width, 0, width, height, 0, height);
-    var dst = basisToPoints(corners[0], corners[1], corners[2], corners[3], corners[4], corners[5], corners[6], corners[7]);
-    var m = multmm(dst, adj(src));
-    var i;
-    for (i = 0; i < 9; i++) m[i] /= m[8];
-    return 'matrix3d('
-      + m[0] + ',' + m[3] + ',0,' + m[6] + ','
-      + m[1] + ',' + m[4] + ',0,' + m[7] + ','
-      + '0,0,1,0,'
-      + m[2] + ',' + m[5] + ',0,' + m[8]
-      + ')';
-  }
-
-  function insetCorners(corners, amount){
-    if (!amount) return corners;
-    var cx = (corners[0] + corners[2] + corners[4] + corners[6]) / 4;
-    var cy = (corners[1] + corners[3] + corners[5] + corners[7]) / 4;
-    var out = [], i;
-    for (i = 0; i < 8; i += 2) {
-      out[i] = lerp(corners[i], cx, amount);
-      out[i + 1] = lerp(corners[i + 1], cy, amount);
-    }
-    return out;
+  function coverClip(coverNorm, cardLeft, cardWidth, ox, videoScale){
+    if (!(coverNorm > 0) || cardWidth < 1) return 0;
+    var coverPx = ox + coverNorm * VIDEO_W * videoScale;
+    // Keep a hair of the cover edge so the card never paints onto the swinging cover.
+    return Math.max(0, Math.min(1, (coverPx - cardLeft) / cardWidth + 0.012));
   }
 
   function paintPageCard(){
@@ -188,40 +134,40 @@
     }
     var vw = stage.clientWidth;
     var vh = stage.clientHeight;
-    var scale = Math.max(vw / VIDEO_W, vh / VIDEO_H);
-    var ox = (vw - VIDEO_W * scale) / 2;
-    var oy = (vh - VIDEO_H * scale) / 2;
+    var videoScale = Math.max(vw / VIDEO_W, vh / VIDEO_H);
+    var ox = (vw - VIDEO_W * videoScale) / 2;
+    var oy = (vh - VIDEO_H * videoScale) / 2;
     var track = sampleTrack(t);
-    var corners = [];
-    var i;
-    for (i = 0; i < 4; i++) {
-      corners[i * 2] = ox + track[1 + i * 2] * VIDEO_W * scale;
-      corners[i * 2 + 1] = oy + track[2 + i * 2] * VIDEO_H * scale;
-    }
-    var inset = t >= 5.3 ? 0 : 0.034 * Math.max(0, 1 - Math.max(0, t - 4.55) / 0.75);
-    corners = insetCorners(corners, inset);
-    var clipTop = 0;
-    var clipBot = 0;
-    if (t < 5.15 && (track[9] > 0 || track[10] > 0)) {
-      var coverTopX = ox + track[9] * VIDEO_W * scale;
-      var coverBotX = ox + track[10] * VIDEO_W * scale;
-      var topSpan = corners[2] - corners[0];
-      var botSpan = corners[4] - corners[6];
-      if (topSpan > 1) clipTop = (coverTopX - corners[0]) / topSpan;
-      if (botSpan > 1) clipBot = (coverBotX - corners[6]) / botSpan;
-      // Keep a hair of the cover edge so the card never paints onto the swinging cover.
-      clipTop = Math.max(0, Math.min(1, clipTop + 0.012));
-      clipBot = Math.max(0, Math.min(1, clipBot + 0.012));
-    }
+    var pageLeft = ox + track[1] * VIDEO_W * videoScale;
+    var pageTop = oy + track[2] * VIDEO_H * videoScale;
+    var pageRight = ox + track[3] * VIDEO_W * videoScale;
+    var pageBottom = oy + track[4] * VIDEO_H * videoScale;
+    var pageW = pageRight - pageLeft;
+    var pageH = pageBottom - pageTop;
+    var cx = (pageLeft + pageRight) / 2;
+    var cy = (pageTop + pageBottom) / 2;
+    // One scale for both axes. Height leads, and the width cap keeps the
+    // card inside the cream page on every viewport.
+    var fit = 0.965;
+    if (t > 4.8) fit = lerp(0.965, 1, Math.min(1, (t - 4.8) / 0.65));
+    var s = Math.min(1, (pageH / vh) * fit, (pageW / vw) * fit);
     if (t >= 5.15) {
       var u = Math.min(1, (t - 5.15) / 0.30);
       u = u * u * (3 - 2 * u);
-      var full = [0, 0, vw, 0, vw, vh, 0, vh];
-      for (i = 0; i < 8; i++) corners[i] = lerp(corners[i], full[i], u);
+      s = lerp(s, 1, u);
+      cx = lerp(cx, vw / 2, u);
+      cy = lerp(cy, vh / 2, u);
+    }
+    var cardLeft = cx - (vw * s) / 2;
+    var clipTop = 0;
+    var clipBot = 0;
+    if (t < 3.30) {
+      clipTop = coverClip(track[5], cardLeft, vw * s, ox, videoScale);
+      clipBot = coverClip(track[6], cardLeft, vw * s, ox, videoScale);
     }
     card.style.width = vw + 'px';
     card.style.height = vh + 'px';
-    card.style.transform = pageMatrix(vw, vh, corners);
+    card.style.transform = 'translate3d(' + cardLeft + 'px,' + (cy - (vh * s) / 2) + 'px,0) scale(' + s + ')';
     card.style.clipPath = 'polygon(' + (clipTop * 100) + '% 0%, 100% 0%, 100% 100%, ' + (clipBot * 100) + '% 100%)';
     var opacity = 1;
     if (t < 2.45) opacity = 0.55 + 0.30 * ((t - 2.15) / 0.30);
