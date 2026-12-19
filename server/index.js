@@ -9,7 +9,7 @@ import { invitationHtml } from './invitation-html.js'
 import { logMailEnv } from './mail.js'
 import { logOrderSheetEnv } from './order-sheet.js'
 import { orderPreviewHtml } from './order-preview.js'
-import { customerStorybookHtml, sampleStorybookHtml } from './storybook-overlay.js'
+import { sampleStorybookHtml } from './storybook-overlay.js'
 
 logMailEnv()
 logOrderSheetEnv()
@@ -25,8 +25,7 @@ const types = {
 
 async function renderInvitationPage(req, res, id, invitation) {
   const template = await readFile(resolve(root, 'index.html'), 'utf8')
-  const page = invitationHtml(template, id, invitation)
-  const html = invitation ? customerStorybookHtml(page, invitation) : page
+  const html = invitationHtml(template, id, invitation)
   res.writeHead(invitation ? 200 : 404, {
     'Content-Type': 'text/html; charset=utf-8',
     'Content-Length': Buffer.byteLength(html),
@@ -82,7 +81,7 @@ async function staticPage(req, res) {
     res.writeHead(404)
     return res.end()
   }
-  const openingAsset = path === '/storybook/opening.mp4' || path === '/storybook/opening-universal.mp4' || path === '/storybook/opening-book.webp'
+  const openingAsset = path === '/storybook/opening.mp4' || path === '/storybook/opening-book.webp'
   return sendRange(req, res, types[extname(file)] || 'application/octet-stream', info.size,
     { 'X-Content-Type-Options': 'nosniff', 'Cache-Control': appPage ? 'no-store' : openingAsset ? 'public, max-age=604800' : 'no-cache' },
     (start, end) => createReadStream(file, { start, end }).on('error', () => res.destroy()).pipe(res))
