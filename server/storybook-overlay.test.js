@@ -34,7 +34,7 @@ test('the storybook opening is injected into sample and published invitation doc
   const sample = sampleStorybookHtml(built)
   const fromSource = sampleStorybookHtml(template)
   const invitation = invitationHtml(template, invitationId, customer)
-  const published = customerStorybookHtml(invitation)
+  const published = customerStorybookHtml(invitation, customer)
   const order = orderPreviewHtml(template)
 
   assert.ok(fromSource.indexOf('id="sb-storybook-arm"') < fromSource.indexOf('id="sbStorybook"'))
@@ -93,11 +93,45 @@ test('the storybook opening is injected into sample and published invitation doc
   assert.match(published, /property="og:description"/)
   assert.match(published, /property="og:image" content="https:\/\/invite\.movieday\.co\.kr\/api\/media\/cover-1"/)
   assert.equal(published.split('id="sbStorybook"').length - 1, 1)
+  assert.equal(sample.includes('id="sbPageCard"'), false)
+  assert.equal(fromSource.includes('id="sbPageCard"'), false)
+  assert.equal(published.includes('id="sbPageCard"'), true)
+  assert.match(published, /김민수 ♥ 이지혜/)
+  assert.match(published, /THE WEDDING OF/)
+  assert.match(published, /김민수 <span>&amp;<\/span> 이지혜/)
+  assert.match(published, /메이 가든 웨딩홀 · 3층 그랜드볼룸/)
+  assert.match(published, /\/api\/media\/cover-1/)
+  assert.match(published, /2026년 12월 23일/)
+  assert.match(published, /오전 11:30/)
+  assert.ok(published.indexOf('id="sbVideo"') < published.indexOf('id="sbPageCard"'))
+  assert.ok(published.indexOf('id="sbPageCard"') < published.indexOf('id="prompt"'))
+})
+
+test('customer page cards escape invitation text and stay off the sample opening', () => {
+  const unsafe = {
+    ...customer,
+    groom: '민수<script>',
+    bride: '지혜&"하',
+    venue: '홀<img src=x>',
+    hall: "3층'볼룸",
+    photos: [{ id: 'photo-1' }],
+    accounts: { groom: { number: '000-0000-0001' } },
+  }
+  const published = customerStorybookHtml(invitationHtml(template, invitationId, unsafe), unsafe)
+  const sample = sampleStorybookHtml(template)
+  assert.equal(published.includes('민수<script>'), false)
+  assert.match(published, /민수&lt;script&gt; ♥ 지혜&amp;&quot;하/)
+  assert.match(published, /홀&lt;img src=x&gt; · 3층&#39;볼룸/)
+  assert.match(published, /갤러리/)
+  assert.match(published, /마음/)
+  assert.equal(sample.includes('id="sbPageCard"'), false)
+  assert.equal(sample.includes('THE WEDDING OF'), false)
+  assert.equal(customerStorybookHtml(invitationHtml(template, invitationId, customer)).includes('id="sbPageCard"'), false)
 })
 
 test('the sample opening script plays the video and falls back cleanly', () => {
   const sample = sampleStorybookHtml(template)
-  const published = customerStorybookHtml(invitationHtml(template, invitationId, customer))
+  const published = customerStorybookHtml(invitationHtml(template, invitationId, customer), customer)
   const css = readFileSync(new URL('./storybook/overlay.css', import.meta.url), 'utf8')
   const stage = readFileSync(new URL('./storybook/overlay-stage.html', import.meta.url), 'utf8')
   const script = readFileSync(new URL('./storybook/overlay.js', import.meta.url), 'utf8')
@@ -123,6 +157,15 @@ test('the sample opening script plays the video and falls back cleanly', () => {
   assert.match(script, /addEventListener\('error'/)
   assert.equal(script.includes('timeupdate'), false)
   assert.equal(script.includes('duration - 0.32'), false)
+  assert.match(script, /matrix3d/)
+  assert.match(script, /clipPath/)
+  assert.match(script, /sbPageCard/)
+  assert.match(script, /PAGE_TRACK/)
+  assert.match(css, /#sbPageCard/)
+  assert.match(css, /height:auto/)
+  assert.match(css, /aspect-ratio:4\/5/)
+  assert.equal(sample.includes('id="sbPageCard"'), false)
+  assert.equal(published.includes('id="sbPageCard"'), true)
   assert.equal(sample.includes('sbStorybook'), true)
   assert.match(sample, /src="\/storybook\/opening\.mp4\?v=2"/)
   assert.equal(published.includes('sbVideo'), true)
@@ -240,6 +283,7 @@ test('the production server injects the sample opening and serves ranged media',
   assert.match(html, /\/storybook\/opening\.mp4\?v=2/)
   assert.equal(html.includes(universalOpeningVideo), false)
   assert.match(html, /책을 눌러 펼쳐주세요/)
+  assert.equal(html.includes('id="sbPageCard"'), false)
 
   const home = await fetch(base + '/', { redirect: 'manual' })
   const homeHtml = await home.text()
@@ -281,6 +325,9 @@ test('the production server injects the sample opening and serves ranged media',
   assert.match(invitationHtmlText, /property="og:title" content="김민수 · 이지혜의 결혼식"/)
   assert.match(invitationHtmlText, /property="og:description"/)
   assert.match(invitationHtmlText, /property="og:image" content="https:\/\/invite\.movieday\.co\.kr\/api\/media\/cover-1"/)
+  assert.match(invitationHtmlText, /id="sbPageCard"/)
+  assert.match(invitationHtmlText, /김민수 ♥ 이지혜/)
+  assert.match(invitationHtmlText, /\/api\/media\/cover-1/)
 
   const video = await fetch(base + openingVideo, { headers: { Range: 'bytes=0-1023' } })
   assert.equal(video.status, 206)
