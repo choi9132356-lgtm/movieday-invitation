@@ -8,7 +8,7 @@ const stage = readFileSync(resolve(directory, 'storybook/overlay-stage.html'), '
 const script = readFileSync(resolve(directory, 'storybook/overlay.js'), 'utf8')
 
 export const openingPoster = '/storybook/opening-book.webp'
-export const openingVideo = '/storybook/opening.mp4'
+export const openingVideo = '/storybook/opening.mp4?v=2'
 
 const preload = '<link rel="preload" href="' + openingPoster + '" as="image" type="image/webp">'
   + '\n    <link rel="preload" href="' + openingVideo + '" as="video" type="video/mp4">'
