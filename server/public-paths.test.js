@@ -19,7 +19,10 @@ test('the site root redirects to the order page and the sample stays at /sample'
   const classes = pathname => {
     const added = []
     const location = { pathname }
-    const document = { documentElement: { classList: { add(name) { added.push(name) } } } }
+    const document = { documentElement: { classList: {
+      add(name) { added.push(name) },
+      contains(name) { return added.includes(name) },
+    } } }
     new Function('location', 'document', splash)(location, document)
     return added
   }
@@ -27,6 +30,17 @@ test('the site root redirects to the order page and the sample stays at /sample'
   assert.deepEqual(classes('/order'), [])
   assert.deepEqual(classes('/admin'), [])
   assert.deepEqual(classes('/w/123e4567-e89b-12d3-a456-426614174000'), ['mv-splash'])
+  const lockedWedding = pathname => {
+    const added = ['sb-locked']
+    const location = { pathname }
+    const document = { documentElement: { classList: {
+      add(name) { added.push(name) },
+      contains(name) { return added.includes(name) },
+    } } }
+    new Function('location', 'document', splash)(location, document)
+    return added
+  }
+  assert.deepEqual(lockedWedding('/w/123e4567-e89b-12d3-a456-426614174000'), ['sb-locked'])
   assert.deepEqual(classes('/sample'), ['sb-locked'])
   assert.deepEqual(classes('/sample/'), ['sb-locked'])
 })

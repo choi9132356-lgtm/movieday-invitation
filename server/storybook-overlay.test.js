@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { invitationHtml } from './invitation-html.js'
 import { sendRange } from './invitations.js'
 import { orderPreviewHtml } from './order-preview.js'
-import { openingPoster, openingVideo, sampleStorybookHtml } from './storybook-overlay.js'
+import { customerStorybookHtml, openingPoster, openingVideo, sampleStorybookHtml, universalOpeningVideo } from './storybook-overlay.js'
 
 const serverEntry = fileURLToPath(new URL('./index.js', import.meta.url))
 
@@ -22,7 +22,6 @@ const customer = {
   cover: { id: 'cover-1' },
 }
 const invitationId = '123e4567-e89b-12d3-a456-426614174000'
-const universalOpening = '/storybook/opening-universal.mp4'
 
 function assertNoStorybook(html, label) {
   assert.equal(html.includes('sbStorybook'), false, label + ' should not include sbStorybook')
@@ -30,11 +29,23 @@ function assertNoStorybook(html, label) {
   assert.equal(html.includes('sbPageCard'), false, label + ' should not include sbPageCard')
   assert.equal(html.includes('sb-storybook-arm'), false, label + ' should not include storybook arm script')
   assert.equal(html.includes(openingVideo), false, label + ' should not include sample opening video')
-  assert.equal(html.includes(universalOpening), false, label + ' should not include universal opening video')
+  assert.equal(html.includes(universalOpeningVideo), false, label + ' should not include universal opening video')
+  assert.equal(html.includes('/storybook/opening-universal.mp4'), false, label + ' should not include universal opening video')
   assert.equal(html.includes(openingPoster), false, label + ' should not include opening poster')
 }
 
-test('the storybook opening is injected into the sample document only', () => {
+function assertCustomerStorybook(html, label) {
+  assert.equal(html.includes('id="sbStorybook"'), true, label + ' should include sbStorybook')
+  assert.equal(html.includes('id="sbPageCard"'), false, label + ' should not include sbPageCard')
+  assert.equal(html.includes(universalOpeningVideo), true, label + ' should include universal opening video')
+  assert.equal(html.includes('/storybook/opening.mp4?v=2'), false, label + ' should not include sample opening video')
+  assert.match(html, /책을 눌러 펼쳐주세요/)
+  assert.match(html, /건너뛰기/)
+  assert.match(html, /playsinline/)
+  assert.match(html, /muted/)
+}
+
+test('the storybook opening is injected into sample and published invitation documents', () => {
   const built = `<!doctype html>
 <html lang="ko"><head>
   <script type="module" crossorigin src="/assets/index-abc123.js"></script>
@@ -50,17 +61,19 @@ test('the storybook opening is injected into the sample document only', () => {
   assert.ok(playAt < fromSource.indexOf('<div id="app"></div>'))
   assert.match(fromSource, /src="\/src\/main\.js"/)
   const invitation = invitationHtml(template, invitationId, customer)
+  const published = customerStorybookHtml(invitation)
   const order = orderPreviewHtml(template)
 
   assertNoStorybook(template, 'template')
   assert.equal(invitation.includes('__sbWantOpen'), false)
-  assertNoStorybook(invitation, 'customer invitation')
+  assertNoStorybook(invitation, 'customer invitation html')
   assert.match(invitation, /김민수 · 이지혜의 결혼식/)
   assert.match(invitation, /property="og:title" content="김민수 · 이지혜의 결혼식"/)
   assertNoStorybook(order, 'order preview')
   assert.equal(sample.includes('id="sbStorybook"'), true)
   assert.equal(sample.includes('id="sbPageCard"'), false)
-  assert.equal(sample.includes(universalOpening), false)
+  assert.equal(sample.includes(universalOpeningVideo), false)
+  assert.equal(sample.includes('/storybook/opening-universal.mp4'), false)
   assert.equal(sample.includes('다시 보기'), false)
   assert.equal(sample.includes('김민수'), false)
   assert.match(sample, /preload="auto"/)
@@ -81,6 +94,18 @@ test('the storybook opening is injected into the sample document only', () => {
   assert.equal(sample.includes('coverLeaf'), false)
   assert.equal(sample.includes('Once upon a time'), false)
   assert.equal(sample.split('id="sbStorybook"').length - 1, 1)
+
+  assertCustomerStorybook(published, 'published invitation')
+  assert.equal(universalOpeningVideo, '/storybook/opening-universal.mp4?v=2')
+  assert.match(published, /\/storybook\/opening-universal\.mp4\?v=2/)
+  assert.match(published, /김민수 · 이지혜의 결혼식/)
+  assert.match(published, /property="og:title" content="김민수 · 이지혜의 결혼식"/)
+  assert.match(published, /property="og:description"/)
+  assert.match(published, /property="og:image" content="https:\/\/invite\.movieday\.co\.kr\/api\/media\/cover-1"/)
+  assert.equal(published.split('id="sbStorybook"').length - 1, 1)
+  assert.ok(published.indexOf('id="sb-storybook-arm"') < published.indexOf('id="sbStorybook"'))
+  assert.ok(published.indexOf('id="sbVideo"') < published.indexOf('id="sb-storybook-play"'))
+  assert.ok(published.indexOf('id="sb-storybook-play"') < published.indexOf('<div id="app"></div>'))
 })
 
 test('the sample opening script plays the video and falls back cleanly', () => {
@@ -117,22 +142,55 @@ test('the sample opening script plays the video and falls back cleanly', () => {
   assert.equal(invitationHtml(template, invitationId, customer).includes('sbVideo'), false)
 })
 
+test('the customer opening dissolves into the invitation without a page card', () => {
+  const published = customerStorybookHtml(invitationHtml(template, invitationId, customer))
+  const css = readFileSync(new URL('./storybook/customer-overlay.css', import.meta.url), 'utf8')
+  const stage = readFileSync(new URL('./storybook/customer-stage.html', import.meta.url), 'utf8')
+  const script = readFileSync(new URL('./storybook/customer-overlay.js', import.meta.url), 'utf8')
+
+  assert.match(stage, /src="\/storybook\/opening-universal\.mp4\?v=2"/)
+  assert.equal(stage.includes('sbPageCard'), false)
+  assert.equal(css.includes('#sbPageCard'), false)
+  assert.equal(script.includes('sbPageCard'), false)
+  assert.match(css, /object-fit:cover/)
+  assert.match(css, /#f4e4c8/)
+  assert.match(script, /FADE_AT = 5\.60/)
+  assert.match(script, /FADE_MS = 1100/)
+  assert.match(script, /smootherstep/)
+  assert.match(script, /scale\(0\.94\)/)
+  assert.match(script, /0\.94 \+ 0\.06 \* eased/)
+  assert.match(script, /transform = 'none'/)
+  assert.match(script, /playbackRate = 1/)
+  assert.match(script, /STALL_MS/)
+  assert.match(script, /addEventListener\('error'/)
+  assert.match(published, /transform = 'none'/)
+  assert.equal(published.includes('PAGE_TRACK'), false)
+})
+
 test('sample opening assets exist and support byte-range playback', async t => {
   const poster = new URL('../public/storybook/opening-book.webp', import.meta.url)
   const video = new URL('../public/storybook/opening.mp4', import.meta.url)
+  const universal = new URL('../public/storybook/opening-universal.mp4', import.meta.url)
   const posterInfo = await stat(poster)
   const videoInfo = await stat(video)
+  const universalInfo = await stat(universal)
   assert.ok(posterInfo.size > 1000)
   assert.ok(videoInfo.size > 1000)
   assert.ok(videoInfo.size < 2_000_000)
+  assert.ok(universalInfo.size > 1000)
+  assert.ok(universalInfo.size < 2_000_000)
   const bytes = await readFile(video)
   assert.ok(bytes.indexOf(Buffer.from('moov')) < bytes.indexOf(Buffer.from('mdat')))
   assert.equal(bytes.includes(Buffer.from('mp4a')), false)
+  const universalBytes = await readFile(universal)
+  assert.ok(universalBytes.indexOf(Buffer.from('moov')) < universalBytes.indexOf(Buffer.from('mdat')))
+  assert.equal(universalBytes.includes(Buffer.from('mp4a')), false)
 
   const types = { '.webp': 'image/webp', '.mp4': 'video/mp4' }
   const files = {
     '/storybook/opening-book.webp': { path: poster, size: posterInfo.size },
     '/storybook/opening.mp4': { path: video, size: videoInfo.size },
+    '/storybook/opening-universal.mp4': { path: universal, size: universalInfo.size },
   }
   const server = createServer((req, res) => {
     const file = files[new URL(req.url, 'http://localhost').pathname]
@@ -170,6 +228,11 @@ test('sample opening assets exist and support byte-range playback', async t => {
   assert.equal(ranged.headers.get('content-range'), 'bytes 0-1/' + videoInfo.size)
   assert.equal(ranged.headers.get('cache-control'), 'public, max-age=604800')
   assert.equal((await ranged.arrayBuffer()).byteLength, 2)
+
+  const universalResponse = await fetch(base + universalOpeningVideo)
+  assert.equal(universalResponse.status, 200)
+  assert.equal(universalResponse.headers.get('content-type'), 'video/mp4')
+  assert.equal((await universalResponse.arrayBuffer()).byteLength, universalInfo.size)
 })
 
 test('the production server injects the sample opening and serves ranged media', async t => {
@@ -178,6 +241,7 @@ test('the production server injects the sample opening and serves ranged media',
   await mkdir(join(directory, 'dist/storybook'), { recursive: true })
   await writeFile(join(directory, 'dist/index.html'), template)
   await cp(new URL('../public/storybook/opening.mp4', import.meta.url), join(directory, 'dist/storybook/opening.mp4'))
+  await cp(new URL('../public/storybook/opening-universal.mp4', import.meta.url), join(directory, 'dist/storybook/opening-universal.mp4'))
   await cp(new URL('../public/storybook/opening-book.webp', import.meta.url), join(directory, 'dist/storybook/opening-book.webp'))
 
   const port = 18000 + Math.floor(Math.random() * 1000)
@@ -204,7 +268,8 @@ test('the production server injects the sample opening and serves ranged media',
   assert.match(html, /\/storybook\/opening\.mp4\?v=2/)
   assert.match(html, /책을 눌러 펼쳐주세요/)
   assert.equal(html.includes('id="sbPageCard"'), false)
-  assert.equal(html.includes(universalOpening), false)
+  assert.equal(html.includes(universalOpeningVideo), false)
+  assert.equal(html.includes('/storybook/opening-universal.mp4'), false)
 
   const home = await fetch(base + '/', { redirect: 'manual' })
   const homeHtml = await home.text()
@@ -229,7 +294,7 @@ test('the production server injects the sample opening and serves ranged media',
   const invitation = await fetch(base + '/w/' + invitationId)
   const invitationHtmlText = await invitation.text()
   assert.equal(invitation.status, 200)
-  assertNoStorybook(invitationHtmlText, 'published invitation')
+  assertCustomerStorybook(invitationHtmlText, 'published invitation')
   assert.match(invitationHtmlText, /property="og:title" content="김민수 · 이지혜의 결혼식"/)
   assert.match(invitationHtmlText, /property="og:description"/)
   assert.match(invitationHtmlText, /property="og:image" content="https:\/\/invite\.movieday\.co\.kr\/api\/media\/cover-1"/)
@@ -245,6 +310,14 @@ test('the production server injects the sample opening and serves ranged media',
   const uncachedPath = await fetch(base + '/storybook/opening.mp4', { headers: { Range: 'bytes=0-1' } })
   assert.equal(uncachedPath.status, 206)
   assert.equal(uncachedPath.headers.get('cache-control'), 'public, max-age=604800')
+
+  const universal = await fetch(base + universalOpeningVideo, { headers: { Range: 'bytes=0-1023' } })
+  assert.equal(universal.status, 206)
+  assert.equal(universal.headers.get('content-type'), 'video/mp4')
+  assert.equal(universal.headers.get('accept-ranges'), 'bytes')
+  assert.match(universal.headers.get('content-range'), /^bytes 0-1023\//)
+  assert.equal(universal.headers.get('cache-control'), 'public, max-age=604800')
+  assert.equal((await universal.arrayBuffer()).byteLength, 1024)
 
   const poster = await fetch(base + openingPoster)
   assert.equal(poster.status, 200)
