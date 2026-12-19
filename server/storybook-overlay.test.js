@@ -162,40 +162,63 @@ test('the sample opening script plays the video and falls back cleanly', () => {
   assert.equal(script.includes('matrix3d'), false)
   assert.equal(script.includes('scaleX'), false)
   assert.equal(script.includes('scaleY'), false)
-  assert.match(script, /clipPath/)
-  assert.match(script, /polygon\(/)
+  assert.equal(script.includes('clipPath'), false)
+  assert.equal(script.includes('polygon('), false)
   assert.match(script, /sbPageCard/)
   assert.match(script, /PAGE_TRACK/)
-  assert.equal(script.includes('Math.min(vw, corners'), false)
-  assert.equal(script.includes('Math.min(vh, corners'), false)
-  const track = script.slice(script.indexOf('var PAGE_TRACK'), script.indexOf('function lock'))
-  const rows = [...track.matchAll(/\[([0-9.]+), ([0-9.]+), ([0-9.]+), ([0-9.]+), ([0-9.]+), ([0-9.]+), ([0-9.]+)\]/g)]
-    .map(match => match.slice(1).map(Number))
-  assert.ok(rows.length >= 16)
-  for (const row of rows) {
-    if (row[0] <= 2.8) assert.ok(row[1] < 0.12, 'early page left edge stays on the spine at ' + row[0])
-    if (row[0] >= 2.9 && row[0] <= 3.05) assert.ok(row[1] < 0.12, 'page left edge does not follow the cover at ' + row[0])
+  assert.match(script, /CARD_IN = 3\.25/)
+  assert.match(script, /CARD_SHOWN = 3\.95/)
+  assert.match(script, /t < CARD_IN/)
+  assert.match(script, /visibility = 'hidden'/)
+  assert.match(script, /smoothstep\(\(t - CARD_IN\) \/ \(CARD_SHOWN - CARD_IN\)\)/)
+  const smoothstep = u => {
+    u = Math.max(0, Math.min(1, u))
+    return u * u * (3 - 2 * u)
   }
-  assert.match(track, /\[2\.10,[^\]]+0\.758, 0\.798\]/)
-  assert.match(track, /\[2\.60,[^\]]+0\.554, 0\.588\]/)
-  for (const [vw, vh] of [[390, 844], [390, 700]]) {
+  assert.equal(2.8 < 3.25, true)
+  assert.equal(smoothstep(0), 0)
+  assert.ok(smoothstep(0.5) > 0.4 && smoothstep(0.5) < 0.6)
+  assert.equal(smoothstep(1), 1)
+  const track = script.slice(script.indexOf('var PAGE_TRACK'), script.indexOf('function lock'))
+  const rows = [...track.matchAll(/\[([0-9.]+), ([0-9.]+), ([0-9.]+), ([0-9.]+), ([0-9.]+)\]/g)]
+    .map(match => match.slice(1).map(Number))
+  assert.ok(rows.length >= 10)
+  assert.equal(rows[0][0], 3.25)
+  for (const [vw, vh] of [[390, 844], [390, 700], [360, 740]]) {
     const videoScale = Math.max(vw / 720, vh / 1280)
+    const ox = (vw - 720 * videoScale) / 2
+    const oy = (vh - 1280 * videoScale) / 2
     let previous = 0
     for (const row of rows) {
-      const pageW = (row[3] - row[1]) * 720 * videoScale
-      const pageH = (row[4] - row[2]) * 1280 * videoScale
-      let fit = 0.965
-      if (row[0] > 4.8) fit = 0.965 + (1 - 0.965) * Math.min(1, (row[0] - 4.8) / 0.65)
-      let s = Math.min(1, (pageH / vh) * fit, (pageW / vw) * fit)
-      if (row[0] >= 5.15) {
-        let u = Math.min(1, (row[0] - 5.15) / 0.30)
-        u = u * u * (3 - 2 * u)
-        s = s + (1 - s) * u
+      const pageLeft = ox + row[1] * 720 * videoScale
+      const pageTop = oy + row[2] * 1280 * videoScale
+      const pageRight = ox + row[3] * 720 * videoScale
+      const pageBottom = oy + row[4] * 1280 * videoScale
+      const pageW = pageRight - pageLeft
+      const pageH = pageBottom - pageTop
+      let s = Math.min(1, (pageH / vh) * 0.90, (pageW / vw) * 0.90)
+      let cx = (pageLeft + pageRight) / 2
+      let cy = (pageTop + pageBottom) / 2
+      if (row[0] >= 4.60) {
+        const zoom = smoothstep((row[0] - 4.60) / (5.45 - 4.60))
+        s = s + (1 - s) * zoom
+        cx = cx + (vw / 2 - cx) * zoom
+        cy = cy + (vh / 2 - cy) * zoom
       }
       assert.ok(s + 1e-9 >= previous, 'uniform scale stays non-decreasing at ' + row[0] + ' on ' + vw + 'x' + vh)
       const scaleX = s
       const scaleY = s
       assert.equal(scaleX, scaleY, 'scaleX equals scaleY at ' + row[0])
+      if (row[0] <= 4.60) {
+        const cardLeft = cx - (vw * s) / 2
+        const cardTop = cy - (vh * s) / 2
+        const cardRight = cardLeft + vw * s
+        const cardBottom = cardTop + vh * s
+        assert.ok(cardLeft > pageLeft + 1, 'card stays inside the left page edge at ' + row[0] + ' on ' + vw + 'x' + vh)
+        assert.ok(cardTop > pageTop + 1, 'card stays inside the top page edge at ' + row[0] + ' on ' + vw + 'x' + vh)
+        assert.ok(cardRight < pageRight - 1, 'card stays inside the right page edge at ' + row[0] + ' on ' + vw + 'x' + vh)
+        assert.ok(cardBottom < pageBottom - 1, 'card stays inside the bottom page edge at ' + row[0] + ' on ' + vw + 'x' + vh)
+      }
       previous = s
     }
     assert.ok(previous > 0.99, 'uniform scale reaches fullscreen on ' + vw + 'x' + vh)

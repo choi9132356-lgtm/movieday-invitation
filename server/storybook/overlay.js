@@ -12,39 +12,30 @@
   var fadeWatch = 0;
   var VIDEO_W = 720;
   var VIDEO_H = 1280;
-  // Full right-hand page in normalized video space:
-  // t, left, top, right, bottom, coverTopX, coverBotX.
-  // The card uses one uniform scale from the page size. Cover edges are
-  // independent, so the invitation is uncovered without changing aspect.
+  // Full right-hand page after the book is open: t, left, top, right, bottom.
+  // The card stays hidden until the cream page is flat, then fades in and
+  // zooms with one uniform scale.
   var PAGE_TRACK = [
-    [2.10, 0.067, 0.310, 0.838, 0.848, 0.758, 0.798],
-    [2.20, 0.062, 0.304, 0.846, 0.853, 0.728, 0.764],
-    [2.30, 0.056, 0.298, 0.852, 0.858, 0.688, 0.726],
-    [2.40, 0.050, 0.292, 0.856, 0.862, 0.630, 0.668],
-    [2.50, 0.046, 0.285, 0.862, 0.866, 0.588, 0.626],
-    [2.60, 0.042, 0.278, 0.868, 0.870, 0.554, 0.588],
-    [2.70, 0.038, 0.271, 0.874, 0.874, 0.488, 0.520],
-    [2.80, 0.040, 0.265, 0.882, 0.878, 0.422, 0.448],
-    [2.90, 0.046, 0.258, 0.886, 0.882, 0.342, 0.370],
-    [3.00, 0.055, 0.253, 0.889, 0.885, 0.268, 0.292],
-    [3.05, 0.100, 0.250, 0.891, 0.887, 0.168, 0.188],
-    [3.10, 0.162, 0.246, 0.893, 0.890, 0.140, 0.155],
-    [3.15, 0.152, 0.243, 0.896, 0.892, 0.118, 0.132],
-    [3.20, 0.142, 0.239, 0.900, 0.895, 0.100, 0.114],
-    [3.30, 0.112, 0.232, 0.906, 0.898, 0.000, 0.000],
-    [3.50, 0.076, 0.218, 0.920, 0.904, 0.000, 0.000],
-    [3.80, 0.050, 0.194, 0.938, 0.914, 0.000, 0.000],
-    [4.00, 0.036, 0.176, 0.952, 0.922, 0.000, 0.000],
-    [4.30, 0.014, 0.146, 0.972, 0.940, 0.000, 0.000],
-    [4.50, 0.004, 0.128, 0.986, 0.950, 0.000, 0.000],
-    [4.80, 0.000, 0.092, 0.996, 0.966, 0.000, 0.000],
-    [5.00, 0.000, 0.070, 1.000, 0.978, 0.000, 0.000],
-    [5.20, 0.000, 0.046, 1.000, 0.988, 0.000, 0.000],
-    [5.30, 0.000, 0.032, 1.000, 0.994, 0.000, 0.000],
-    [5.45, 0.000, 0.016, 1.000, 1.000, 0.000, 0.000],
-    [5.60, 0.000, 0.006, 1.000, 1.000, 0.000, 0.000],
-    [6.04, 0.000, 0.000, 1.000, 1.000, 0.000, 0.000]
+    [3.25, 0.120, 0.236, 0.904, 0.896],
+    [3.30, 0.112, 0.232, 0.906, 0.898],
+    [3.50, 0.076, 0.218, 0.920, 0.904],
+    [3.80, 0.050, 0.194, 0.938, 0.914],
+    [4.00, 0.036, 0.176, 0.952, 0.922],
+    [4.30, 0.014, 0.146, 0.972, 0.940],
+    [4.50, 0.004, 0.128, 0.986, 0.950],
+    [4.60, 0.002, 0.118, 0.992, 0.956],
+    [4.80, 0.000, 0.092, 0.996, 0.966],
+    [5.00, 0.000, 0.070, 1.000, 0.978],
+    [5.20, 0.000, 0.046, 1.000, 0.988],
+    [5.30, 0.000, 0.032, 1.000, 0.994],
+    [5.45, 0.000, 0.016, 1.000, 1.000],
+    [5.60, 0.000, 0.006, 1.000, 1.000],
+    [6.04, 0.000, 0.000, 1.000, 1.000]
   ];
+  var CARD_IN = 3.25;
+  var CARD_SHOWN = 3.95;
+  var CARD_INSET_UNTIL = 4.60;
+  var CARD_FULL = 5.45;
 
   function lock(){
     document.documentElement.classList.add('sb-locked');
@@ -118,18 +109,17 @@
     return row;
   }
 
-  function coverClip(coverNorm, cardLeft, cardWidth, ox, videoScale){
-    if (!(coverNorm > 0) || cardWidth < 1) return 0;
-    var coverPx = ox + coverNorm * VIDEO_W * videoScale;
-    // Keep a hair of the cover edge so the card never paints onto the swinging cover.
-    return Math.max(0, Math.min(1, (coverPx - cardLeft) / cardWidth + 0.012));
+  function smoothstep(u){
+    u = Math.max(0, Math.min(1, u));
+    return u * u * (3 - 2 * u);
   }
 
   function paintPageCard(){
     if (!card) return;
     var t = video.currentTime || 0;
-    if (t < 2.15) {
+    if (t < CARD_IN) {
       card.style.opacity = '0';
+      card.style.visibility = 'hidden';
       return;
     }
     var vw = stage.clientWidth;
@@ -146,33 +136,21 @@
     var pageH = pageBottom - pageTop;
     var cx = (pageLeft + pageRight) / 2;
     var cy = (pageTop + pageBottom) / 2;
-    // One scale for both axes. Height leads, and the width cap keeps the
-    // card inside the cream page on every viewport.
-    var fit = 0.965;
-    if (t > 4.8) fit = lerp(0.965, 1, Math.min(1, (t - 4.8) / 0.65));
+    // One scale for both axes. The inset keeps every corner inside the cream page.
+    var fit = 0.90;
     var s = Math.min(1, (pageH / vh) * fit, (pageW / vw) * fit);
-    if (t >= 5.15) {
-      var u = Math.min(1, (t - 5.15) / 0.30);
-      u = u * u * (3 - 2 * u);
-      s = lerp(s, 1, u);
-      cx = lerp(cx, vw / 2, u);
-      cy = lerp(cy, vh / 2, u);
+    if (t >= CARD_INSET_UNTIL) {
+      var zoom = smoothstep((t - CARD_INSET_UNTIL) / (CARD_FULL - CARD_INSET_UNTIL));
+      s = lerp(s, 1, zoom);
+      cx = lerp(cx, vw / 2, zoom);
+      cy = lerp(cy, vh / 2, zoom);
     }
-    var cardLeft = cx - (vw * s) / 2;
-    var clipTop = 0;
-    var clipBot = 0;
-    if (t < 3.30) {
-      clipTop = coverClip(track[5], cardLeft, vw * s, ox, videoScale);
-      clipBot = coverClip(track[6], cardLeft, vw * s, ox, videoScale);
-    }
+    var opacity = t >= CARD_SHOWN ? 1 : smoothstep((t - CARD_IN) / (CARD_SHOWN - CARD_IN));
+    card.style.visibility = 'visible';
     card.style.width = vw + 'px';
     card.style.height = vh + 'px';
-    card.style.transform = 'translate3d(' + cardLeft + 'px,' + (cy - (vh * s) / 2) + 'px,0) scale(' + s + ')';
-    card.style.clipPath = 'polygon(' + (clipTop * 100) + '% 0%, 100% 0%, 100% 100%, ' + (clipBot * 100) + '% 100%)';
-    var opacity = 1;
-    if (t < 2.45) opacity = 0.55 + 0.30 * ((t - 2.15) / 0.30);
-    else if (t < 5.3) opacity = 0.85 + 0.15 * ((t - 2.45) / (5.3 - 2.45));
-    card.style.opacity = String(Math.max(0, Math.min(1, opacity)));
+    card.style.transform = 'translate3d(' + (cx - (vw * s) / 2) + 'px,' + (cy - (vh * s) / 2) + 'px,0) scale(' + s + ')';
+    card.style.opacity = String(opacity);
   }
 
   function watchPlayback(){
