@@ -8,7 +8,7 @@
   var reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
   var opened = false, finished = false, fading = false, revealed = false;
   var FADE_MS = 350;
-  var FADE_LEAD = 0.55;
+  var FADE_LEAD = card ? 0.25 : 0.55;
   var fadeWatch = 0;
   var VIDEO_W = 720;
   var VIDEO_H = 1280;
@@ -32,10 +32,9 @@
     [5.60, 0.000, 0.006, 1.000, 1.000],
     [6.04, 0.000, 0.000, 1.000, 1.000]
   ];
-  var CARD_IN = 3.25;
-  var CARD_SHOWN = 3.95;
-  var CARD_INSET_UNTIL = 4.60;
-  var CARD_FULL = 5.45;
+  var CARD_IN = 3.30;
+  var CARD_SHOWN = 5.00;
+  var CARD_FIT_END = 5.75;
 
   function lock(){
     document.documentElement.classList.add('sb-locked');
@@ -114,6 +113,11 @@
     return u * u * (3 - 2 * u);
   }
 
+  function smootherstep(u){
+    u = Math.max(0, Math.min(1, u));
+    return u * u * u * (u * (u * 6 - 15) + 10);
+  }
+
   function paintPageCard(){
     if (!card) return;
     var t = video.currentTime || 0;
@@ -136,16 +140,14 @@
     var pageH = pageBottom - pageTop;
     var cx = (pageLeft + pageRight) / 2;
     var cy = (pageTop + pageBottom) / 2;
-    // One scale for both axes. The inset keeps every corner inside the cream page.
-    var fit = 0.90;
+    // One scale for both axes, glued to the page while the inset eases away.
+    var progress = Math.max(0, Math.min(1, (t - CARD_IN) / (CARD_FIT_END - CARD_IN)));
+    var ease = smoothstep(progress);
+    var fit = lerp(0.92, 1, ease);
     var s = Math.min(1, (pageH / vh) * fit, (pageW / vw) * fit);
-    if (t >= CARD_INSET_UNTIL) {
-      var zoom = smoothstep((t - CARD_INSET_UNTIL) / (CARD_FULL - CARD_INSET_UNTIL));
-      s = lerp(s, 1, zoom);
-      cx = lerp(cx, vw / 2, zoom);
-      cy = lerp(cy, vh / 2, zoom);
-    }
-    var opacity = t >= CARD_SHOWN ? 1 : smoothstep((t - CARD_IN) / (CARD_SHOWN - CARD_IN));
+    cx = lerp(cx, vw / 2, ease);
+    cy = lerp(cy, vh / 2, ease);
+    var opacity = t >= CARD_SHOWN ? 1 : smootherstep((t - CARD_IN) / (CARD_SHOWN - CARD_IN));
     card.style.visibility = 'visible';
     card.style.width = vw + 'px';
     card.style.height = vh + 'px';
