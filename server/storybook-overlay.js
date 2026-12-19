@@ -9,14 +9,19 @@ const script = readFileSync(resolve(directory, 'storybook/overlay.js'), 'utf8')
 
 export const openingPoster = '/storybook/opening-book.webp'
 export const openingVideo = '/storybook/opening.mp4?v=2'
+export const universalOpeningVideo = '/storybook/opening-universal.mp4?v=1'
 
-const preload = '<link rel="preload" href="' + openingPoster + '" as="image" type="image/webp">'
-  + '\n    <link rel="preload" href="' + openingVideo + '" as="video" type="video/mp4">'
+function preload(video) {
+  return '<link rel="preload" href="' + openingPoster + '" as="image" type="image/webp">'
+    + '\n    <link rel="preload" href="' + video + '" as="video" type="video/mp4">'
+}
 
-// Runs before the book markup. A tap during the long HTML parse is remembered
-// and starts the opening as soon as the animation script is ready.
+// Runs before the book markup. Locks the page as soon as the overlay is present,
+// and remembers a tap during the long HTML parse so the opening can start later.
 const arm = `<script id="sb-storybook-arm">
 (function(){
+  document.documentElement.classList.add('sb-locked');
+  document.documentElement.classList.remove('mv-splash');
   window.__sbWantOpen = false;
   function arm(event){
     if (event.type === 'pointerdown' && event.button) return;
@@ -50,17 +55,26 @@ const arm = `<script id="sb-storybook-arm">
 })();
 </script>`
 
-// The closed-book opening is injected into the sample document only.
-// Customer pages, the order page, and admin keep the built index.html unchanged.
-export function sampleStorybookHtml(template) {
-  const withArm = template.replace('<head>', () => '<head>\n    ' + arm + '\n    ' + preload)
+function storybookHtml(template, video, label) {
+  const pageStage = stage.replaceAll('__OPENING_VIDEO__', video)
+  const withArm = template.replace('<head>', () => '<head>\n    ' + arm + '\n    ' + preload(video))
   const withCss = withArm.replace('</head>', () => '<style id="sb-storybook-css">\n' + css + '\n</style>\n  </head>')
-  const withStage = withCss.replace('<body>', () => '<body>\n    ' + stage
+  const withStage = withCss.replace('<body>', () => '<body>\n    ' + pageStage
     + '\n    <script id="sb-storybook-play">\n' + script + '\n</script>')
   const html = withStage
   if (html === template || !html.includes('id="sbStorybook"') || !html.includes('id="sb-storybook-css"')
-    || !html.includes(openingVideo) || !html.includes(openingPoster)) {
-    throw new Error('sample storybook overlay could not be injected')
+    || !html.includes(video) || !html.includes(openingPoster) || html.includes('__OPENING_VIDEO__')) {
+    throw new Error(label + ' storybook overlay could not be injected')
   }
   return html
+}
+
+// The closed-book opening is injected into the sample document.
+export function sampleStorybookHtml(template) {
+  return storybookHtml(template, openingVideo, 'sample')
+}
+
+// Published customer invitations share the same opening with the universal film.
+export function customerStorybookHtml(html) {
+  return storybookHtml(html, universalOpeningVideo, 'customer')
 }
