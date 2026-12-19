@@ -5,8 +5,10 @@
   var prompt = document.getElementById('prompt');
   var skip = document.getElementById('sbSkip');
   var reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
-  var opened = false, finished = false, fading = false;
-  var FADE_MS = 300;
+  var opened = false, finished = false, fading = false, revealed = false;
+  var FADE_MS = 350;
+  var FADE_LEAD = 0.55;
+  var fadeWatch = 0;
 
   function lock(){
     document.documentElement.classList.add('sb-locked');
@@ -28,9 +30,16 @@
     window.scrollTo(0, 0);
   }
 
+  function stopWatch(){
+    if (!fadeWatch) return;
+    cancelAnimationFrame(fadeWatch);
+    fadeWatch = 0;
+  }
+
   function finish(){
     if (finished) return;
     finished = true;
+    stopWatch();
     if (window.__sbDisarm) window.__sbDisarm();
     try { video.pause(); } catch (e) {}
     root.hidden = true;
@@ -41,6 +50,7 @@
   function fadeOut(){
     if (fading || finished) return;
     fading = true;
+    stopWatch();
     prompt.style.opacity = '0';
     if (skip) skip.style.opacity = '0';
     root.classList.add('sb-fading');
@@ -48,7 +58,29 @@
   }
 
   function showVideo(){
+    if (revealed || finished || fading) return;
+    revealed = true;
     root.classList.add('sb-playing');
+  }
+
+  function playbackAdvancing(){
+    return opened && !video.paused && video.currentTime > 0;
+  }
+
+  function watchPlayback(){
+    fadeWatch = 0;
+    if (finished || fading) return;
+    if (playbackAdvancing()) showVideo();
+    if (opened && video.duration && video.currentTime >= Math.max(0, video.duration - FADE_LEAD)) {
+      fadeOut();
+      return;
+    }
+    fadeWatch = requestAnimationFrame(watchPlayback);
+  }
+
+  function startWatch(){
+    if (fadeWatch || finished || fading || !opened) return;
+    fadeWatch = requestAnimationFrame(watchPlayback);
   }
 
   function armPlayback(){
@@ -65,8 +97,11 @@
     var attempt;
     try { attempt = video.play(); } catch (e) { fadeOut(); return; }
     if (attempt && typeof attempt.then === 'function') {
-      attempt.then(showVideo).catch(function(){
-        if (!video.paused && video.currentTime > 0) { showVideo(); return; }
+      attempt.then(function(){
+        if (playbackAdvancing()) showVideo();
+        startWatch();
+      }).catch(function(){
+        if (!video.paused && video.currentTime > 0) { showVideo(); startWatch(); return; }
         // Autoplay can fail if the original tap gesture is already gone.
         // Keep the closed book tappable instead of leaving a stuck overlay.
         opened = false;
@@ -74,7 +109,8 @@
         stage.style.cursor = 'pointer';
       });
     } else {
-      showVideo();
+      if (playbackAdvancing()) showVideo();
+      startWatch();
     }
   }
 
@@ -111,13 +147,13 @@
       fadeOut();
     });
   }
-  video.addEventListener('playing', showVideo);
+  video.addEventListener('playing', function(){
+    if (!opened) return;
+    showVideo();
+    startWatch();
+  });
   video.addEventListener('ended', fadeOut);
   video.addEventListener('error', fadeOut);
-  video.addEventListener('timeupdate', function(){
-    if (!opened || fading || finished) return;
-    if (video.duration && video.currentTime >= Math.max(0, video.duration - 0.32)) fadeOut();
-  });
   if (reduce.matches) fadeOut();
   else if (window.__sbWantOpen) open();
 })();
