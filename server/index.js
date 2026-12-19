@@ -26,7 +26,7 @@ const types = {
 async function renderInvitationPage(req, res, id, invitation) {
   const template = await readFile(resolve(root, 'index.html'), 'utf8')
   const page = invitationHtml(template, id, invitation)
-  const html = invitation ? customerStorybookHtml(page) : page
+  const html = invitation ? customerStorybookHtml(page, invitation) : page
   res.writeHead(invitation ? 200 : 404, {
     'Content-Type': 'text/html; charset=utf-8',
     'Content-Length': Buffer.byteLength(html),

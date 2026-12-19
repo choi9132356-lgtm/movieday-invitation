@@ -10,6 +10,21 @@
 #sbStorybook .skip{position:absolute;top:calc(env(safe-area-inset-top,0px) + 14px);right:14px;z-index:2;margin:0;padding:.35rem .7rem;border:0;border-radius:999px;background:rgba(48,32,58,.28);color:#fffaf3;font:600 .78rem/1.3 "Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;letter-spacing:-.02em;text-shadow:0 1px 8px rgba(40,24,48,.45);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);cursor:pointer;opacity:.82}
 #sbStorybook.sb-fading{transition:opacity .35s ease;opacity:0;pointer-events:none}
 #sbStorybook.sb-fading .prompt,#sbStorybook.sb-fading .skip{opacity:0;backdrop-filter:none;-webkit-backdrop-filter:none}
+#sbPageCard{position:absolute;left:0;top:0;z-index:1;width:100%;height:100%;overflow:hidden;pointer-events:none;opacity:0;transform-origin:0 0;background:var(--sb-surface,#2b3f31);color:var(--sb-text,#fffaf0);font-family:"Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;letter-spacing:-.02em;will-change:transform,opacity,clip-path}
+#sbPageCard .sb-page-header{display:flex;flex-wrap:wrap;align-items:stretch;background:var(--sb-cream,#fbf7ee);border-bottom:1px solid var(--sb-line,#e3d8c3);color:var(--sb-deep,#2b3f31);padding:.15rem 0 0}
+#sbPageCard .sb-page-wordmark{flex:1 0 100%;min-width:0;padding:.55rem 1rem .2rem;font-weight:700;letter-spacing:-.03em;font-size:.95rem;line-height:1.35}
+#sbPageCard .sb-page-nav{display:flex;flex:1 0 100%;justify-content:space-between;padding:0 .2rem .35rem;color:var(--sb-muted,#675e53);font-size:.78rem;font-weight:550}
+#sbPageCard .sb-page-nav span{flex:1 1 0;min-width:0;text-align:center;white-space:nowrap}
+#sbPageCard .sb-page-hero{display:flex;flex-direction:column;height:calc(100% - 4.55rem);background:var(--sb-surface,#2b3f31);overflow:hidden}
+#sbPageCard .sb-page-cover{flex:none;width:100%;height:auto;aspect-ratio:4/5;object-fit:cover;object-position:center center;-webkit-mask-image:linear-gradient(#000 72%,transparent);mask-image:linear-gradient(#000 72%,transparent)}
+#sbPageCard .sb-page-text{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;margin-top:-5.5rem;padding:0 1.5rem 3rem;text-align:center;background:linear-gradient(180deg,transparent,var(--sb-surface,#2b3f31) 42%)}
+#sbPageCard .sb-page-eyebrow{display:flex;align-items:center;justify-content:center;gap:.7rem;margin:0 0 .7rem;color:var(--sb-accent,#d8c79f);font:600 .78rem/1.4 "Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;letter-spacing:.26em}
+#sbPageCard .sb-page-eyebrow::before,#sbPageCard .sb-page-eyebrow::after{content:"";width:1.5rem;height:1px;background:currentColor;opacity:.6}
+#sbPageCard .sb-page-names{margin:0 0 1rem;color:var(--sb-text,#fffaf0);font-size:2.35rem;font-weight:700;letter-spacing:-.045em;line-height:1.3}
+#sbPageCard .sb-page-names span{padding-inline:.1em;color:var(--sb-accent,#d8c79f);font-weight:300}
+#sbPageCard .sb-page-schedule{position:relative;margin:0;padding-top:1rem;color:var(--sb-schedule,#efe6d2);font-size:.95rem;line-height:1.8}
+#sbPageCard .sb-page-schedule::before{content:"";position:absolute;top:0;left:50%;width:2rem;height:1px;background:var(--sb-accent,#d8c79f);transform:translateX(-50%)}
+#sbPageCard .sb-page-schedule strong{color:var(--sb-text,#fffaf0);font-weight:650;font-size:1.02rem}
 @media (prefers-reduced-motion:reduce){
   #sbStorybook .prompt,#sbStorybook .poster,#sbStorybook .film,#sbStorybook.sb-fading{transition:none}
 }
