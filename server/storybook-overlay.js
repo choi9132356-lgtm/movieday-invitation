@@ -6,7 +6,12 @@ const directory = dirname(fileURLToPath(import.meta.url))
 const css = readFileSync(resolve(directory, 'storybook/overlay.css'), 'utf8')
 const stage = readFileSync(resolve(directory, 'storybook/overlay-stage.html'), 'utf8').trim()
 const script = readFileSync(resolve(directory, 'storybook/overlay.js'), 'utf8')
-const picture = readFileSync(resolve(directory, 'storybook/overlay-picture.txt'), 'utf8').trim()
+
+export const openingPoster = '/storybook/opening-book.webp'
+export const openingVideo = '/storybook/opening.mp4'
+
+const preload = '<link rel="preload" href="' + openingPoster + '" as="image" type="image/webp">'
+  + '\n    <link rel="preload" href="' + openingVideo + '" as="video" type="video/mp4">'
 
 // Runs before the book markup. A tap during the long HTML parse is remembered
 // and starts the opening as soon as the animation script is ready.
@@ -15,7 +20,18 @@ const arm = `<script id="sb-storybook-arm">
   window.__sbWantOpen = false;
   function arm(event){
     if (event.type === 'pointerdown' && event.button) return;
+    if (event.target && event.target.closest && event.target.closest('#sbSkip')) return;
     window.__sbWantOpen = true;
+    var video = document.getElementById('sbVideo');
+    if (video) {
+      video.muted = true;
+      video.defaultMuted = true;
+      video.playsInline = true;
+      try {
+        var play = video.play();
+        if (play && play.catch) play.catch(function(){});
+      } catch (e) {}
+    }
     if (window.__sbBeginOpen) window.__sbBeginOpen();
   }
   function key(event){
@@ -37,16 +53,13 @@ const arm = `<script id="sb-storybook-arm">
 // The closed-book opening is injected into the sample document only.
 // Customer pages, the order page, and admin keep the built index.html unchanged.
 export function sampleStorybookHtml(template) {
-  const withArm = template.replace('<head>', () => '<head>\n    ' + arm)
+  const withArm = template.replace('<head>', () => '<head>\n    ' + arm + '\n    ' + preload)
   const withCss = withArm.replace('</head>', () => '<style id="sb-storybook-css">\n' + css + '\n</style>\n  </head>')
-  // The play script sits immediately after the cover, before the couple picture.
-  // Otherwise a slow connection cannot start the turn until that picture arrives.
-  const withStage = withCss.replace('<div id="app"></div>', () => stage
-    + '\n    <script id="sb-storybook-play">\n' + script + '\n</script>\n'
-    + '<script id="sb-storybook-picture">document.getElementById("sbPic").src=' + JSON.stringify(picture) + '</script>\n'
-    + '    <div id="app"></div>')
+  const withStage = withCss.replace('<body>', () => '<body>\n    ' + stage
+    + '\n    <script id="sb-storybook-play">\n' + script + '\n</script>')
   const html = withStage
-  if (html === template || !html.includes('id="sbStorybook"') || !html.includes('id="sb-storybook-css"')) {
+  if (html === template || !html.includes('id="sbStorybook"') || !html.includes('id="sb-storybook-css"')
+    || !html.includes(openingVideo) || !html.includes(openingPoster)) {
     throw new Error('sample storybook overlay could not be injected')
   }
   return html

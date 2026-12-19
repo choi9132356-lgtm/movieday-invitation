@@ -1,89 +1,10 @@
 <div id="sbStorybook" class="sb-root">
 <div class="stage" id="stage" role="button" tabindex="0" aria-label="동화책을 눌러 펼치기">
-  <div class="sparkles" aria-hidden="true">
-    <i style="left:14%;top:18%;animation-delay:.2s"></i><i style="left:82%;top:14%;animation-delay:1.1s"></i>
-    <i style="left:10%;top:62%;animation-delay:2s"></i><i style="left:88%;top:58%;animation-delay:.7s"></i>
-    <i style="left:22%;top:80%;animation-delay:1.6s"></i><i style="left:76%;top:78%;animation-delay:2.6s"></i>
-  </div>
-  <div class="brand">MOVIEDAY STUDIO</div>
-  <div class="ground" id="ground"></div>
-  <div class="scene">
-    <div class="book" id="book">
-      <div class="back-cover"><div class="edge-r"></div></div>
-      <div class="pages">
-        <div class="edge right"></div><div class="edge bottom"></div><div class="edge top"></div>
-      </div>
-      <div class="spine"><i></i></div>
-
-      <div class="pic-page face3d" id="picPage" style="transform:translateZ(0px)">
-        <div class="pic"><img id="sbPic" alt=""></div>
-        <div class="shade" id="picShade"></div>
-      </div>
-
-      <div class="leaf fly" id="fly" style="transform:translateZ(2px)">
-        <div class="f front fly-front">
-          <div class="tp"><span class="o">Once upon a time</span><span class="w">Wedding</span><span class="orn"></span></div>
-          <div class="shade"></div>
-        </div>
-        <div class="f b fly-back"><div class="fb-frame"></div><div class="shade"></div></div>
-      </div>
-
-      <div class="leaf cover-leaf" id="coverLeaf" style="transform:translateZ(5px)">
-        <div class="f front cover-front" id="coverFront">
-          <svg class="frame-svg" viewBox="0 0 300 420" aria-hidden="true">
-            <defs>
-              <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#f6e6b8"/><stop offset=".35" stop-color="#d9b978"/><stop offset=".6" stop-color="#a8864e"/><stop offset=".8" stop-color="#e9cf94"/><stop offset="1" stop-color="#b08f55"/>
-              </linearGradient>
-            </defs>
-            <g fill="none" stroke="url(#g)" stroke-linecap="round">
-              <rect x="20" y="20" width="260" height="380" rx="3" stroke-width="2"/>
-              <rect x="27" y="27" width="246" height="366" rx="2" stroke-width=".8"/>
-              <!-- corners -->
-              <g stroke-width="1.4">
-                <path d="M34 62 C34 44 44 34 62 34 M40 62 C46 52 52 46 62 40"/>
-                <path d="M266 62 C266 44 256 34 238 34 M260 62 C254 52 248 46 238 40"/>
-                <path d="M34 358 C34 376 44 386 62 386 M40 358 C46 368 52 374 62 380"/>
-                <path d="M266 358 C266 376 256 386 238 386 M260 358 C254 368 248 374 238 380"/>
-              </g>
-              <g fill="url(#g)" stroke="none">
-                <circle cx="48" cy="48" r="2.2"/><circle cx="252" cy="48" r="2.2"/><circle cx="48" cy="372" r="2.2"/><circle cx="252" cy="372" r="2.2"/>
-              </g>
-              <!-- top flourish -->
-              <g stroke-width="1.2" transform="translate(150 84)">
-                <path d="M-60 0 C-40 -2 -28 -8 -14 -4 C-8 -2 -4 2 0 0 C4 2 8 -2 14 -4 C28 -8 40 -2 60 0"/>
-                <path d="M-60 0 C-66 -4 -70 0 -66 4"/><path d="M60 0 C66 -4 70 0 66 4"/>
-                <circle cx="0" cy="-9" r="2.4" fill="url(#g)" stroke="none"/>
-              </g>
-              <!-- divider under names -->
-              <g stroke-width="1" transform="translate(150 0)">
-              </g>
-              <!-- bottom flourish -->
-              <g stroke-width="1.2" transform="translate(150 352) scale(1 -1)">
-                <path d="M-50 0 C-34 -2 -24 -7 -12 -3 C-7 -1 -3 2 0 0 C3 2 7 -1 12 -3 C24 -7 34 -2 50 0"/>
-              </g>
-            </g>
-          </svg>
-          <div class="cover-title foil">
-            <span class="once gold-text">Once upon a time</span>
-            <span class="wed gold-text">Wedding</span>
-          </div>
-          <div class="seal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5 C6 16.2 3 13.2 3 9.4 C3 6.6 5 4.8 7.4 4.8 C9.2 4.8 10.8 5.8 12 7.6 C13.2 5.8 14.8 4.8 16.6 4.8 C19 4.8 21 6.6 21 9.4 C21 13.2 18 16.2 12 20.5 Z" fill="#5b4522" opacity=".75"/></svg></div>
-          <div class="gloss"></div>
-          <div class="shade" id="coverShade"></div>
-          <div class="cover-edge-r"></div><div class="cover-edge-b"></div><div class="cover-edge-t"></div>
-        </div>
-        <div class="f b endpaper">
-          <div class="ep-frame"></div>
-          <div class="ep-text">Once upon a time…</div>
-          <div class="shade"></div>
-        </div>
-      </div>
-    </div>
-  </div>
+  <img class="poster" id="sbPoster" src="/storybook/opening-book.webp" alt="" width="720" height="1280" decoding="sync" fetchpriority="high">
+  <video class="film" id="sbVideo" src="/storybook/opening.mp4" muted playsinline webkit-playsinline preload="auto" poster="/storybook/opening-book.webp" disablepictureinpicture disableremoteplayback></video>
   <div class="prompt" id="prompt">
-    <span class="ko">책을 눌러 펼쳐 주세요</span>
-    <span class="tap" aria-hidden="true"></span>
+    <span class="ko">책을 눌러 펼쳐주세요</span>
   </div>
+  <button class="skip" id="sbSkip" type="button">건너뛰기</button>
 </div>
 </div>

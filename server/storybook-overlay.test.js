@@ -1,9 +1,18 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { createReadStream, readFileSync } from 'node:fs'
+import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { extname, join } from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { invitationHtml } from './invitation-html.js'
+import { sendRange } from './invitations.js'
 import { orderPreviewHtml } from './order-preview.js'
-import { sampleStorybookHtml } from './storybook-overlay.js'
+import { openingPoster, openingVideo, sampleStorybookHtml } from './storybook-overlay.js'
+
+const serverEntry = fileURLToPath(new URL('./index.js', import.meta.url))
 
 const template = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
 const customer = {
@@ -22,56 +31,168 @@ test('the storybook opening is injected into the sample document only', () => {
   const sample = sampleStorybookHtml(built)
   const fromSource = sampleStorybookHtml(template)
   assert.ok(fromSource.indexOf('id="sb-storybook-arm"') < fromSource.indexOf('id="sbStorybook"'))
-  const coverAt = fromSource.indexOf('id="coverLeaf"')
   const playAt = fromSource.indexOf('id="sb-storybook-play"')
-  const pictureAt = fromSource.indexOf('id="sb-storybook-picture"')
-  assert.ok(coverAt > 0 && playAt > coverAt && pictureAt > playAt)
-  assert.ok(playAt - coverAt < 20000)
   assert.ok(fromSource.indexOf('id="sbStorybook"') < playAt)
+  assert.ok(playAt < fromSource.indexOf('<div id="app"></div>'))
   assert.match(fromSource, /src="\/src\/main\.js"/)
-  assert.equal(fromSource.includes('happily ever after'), false)
-  assert.equal(fromSource.includes('document.fonts'), false)
-  assert.match(fromSource, /fb-frame/)
   const invitation = invitationHtml(template, '123e4567-e89b-12d3-a456-426614174000', customer)
   const order = orderPreviewHtml(template)
 
   assert.equal(template.includes('sbStorybook'), false)
   assert.equal(template.includes('sb-storybook-arm'), false)
+  assert.equal(template.includes(openingVideo), false)
+  assert.equal(template.includes(openingPoster), false)
   assert.equal(invitation.includes('sbStorybook'), false)
   assert.equal(invitation.includes('__sbWantOpen'), false)
+  assert.equal(invitation.includes(openingVideo), false)
+  assert.equal(invitation.includes(openingPoster), false)
   assert.equal(order.includes('sbStorybook'), false)
+  assert.equal(order.includes(openingVideo), false)
   assert.equal(sample.includes('id="sbStorybook"'), true)
   assert.equal(sample.includes('다시 보기'), false)
   assert.equal(sample.includes('김민수'), false)
-  assert.match(sample, /zoomEnd:\s*4100/)
-  assert.doesNotMatch(sample, /zoomEnd:\s*4750/)
+  assert.match(sample, /preload="auto"/)
+  assert.match(sample, /playsinline/)
+  assert.match(sample, /webkit-playsinline/)
+  assert.match(sample, /muted/)
+  assert.match(sample, /object-fit:cover/)
   assert.ok(sample.indexOf('id="sb-storybook-arm"') < sample.indexOf('id="sbStorybook"'))
-  assert.ok(sample.indexOf('id="coverLeaf"') < sample.indexOf('id="sb-storybook-play"'))
-  assert.ok(sample.indexOf('id="sb-storybook-play"') < sample.indexOf('id="sb-storybook-picture"'))
-  assert.ok(sample.indexOf('id="sb-storybook-picture"') < sample.indexOf('<div id="app"></div>'))
-  assert.ok(sample.indexOf('id="sb-storybook-play"') - sample.indexOf('id="coverLeaf"') < 20000)
-  assert.equal(sample.includes('happily ever after'), false)
+  assert.ok(sample.indexOf('id="sbVideo"') < sample.indexOf('id="sb-storybook-play"'))
+  assert.ok(sample.indexOf('id="sb-storybook-play"') < sample.indexOf('<div id="app"></div>'))
   assert.match(sample, /<script type="module" crossorigin src="\/assets\/index-abc123\.js"><\/script>/)
-  assert.match(sample, /책을 눌러 펼쳐 주세요/)
-  assert.match(sample, /Once upon a time/)
+  assert.match(sample, /책을 눌러 펼쳐주세요/)
+  assert.match(sample, /건너뛰기/)
+  assert.match(sample, /\/storybook\/opening\.mp4/)
+  assert.match(sample, /\/storybook\/opening-book\.webp/)
+  assert.equal(sample.includes('coverLeaf'), false)
+  assert.equal(sample.includes('Once upon a time'), false)
   assert.equal(sample.split('id="sbStorybook"').length - 1, 1)
 })
 
-test('the opened sample book keeps the flyleaf above the cover', () => {
+test('the sample opening script plays the video and falls back cleanly', () => {
   const sample = sampleStorybookHtml(template)
   const css = readFileSync(new URL('./storybook/overlay.css', import.meta.url), 'utf8')
   const stage = readFileSync(new URL('./storybook/overlay-stage.html', import.meta.url), 'utf8')
   const script = readFileSync(new URL('./storybook/overlay.js', import.meta.url), 'utf8')
 
-  assert.equal(css.includes('.cover-leaf{z-index'), false)
-  assert.match(script, /var flyZ = flyA < -90 \? 6 : 2/)
-  assert.match(script, /translateZ\(' \+ flyZ \+ 'px\) rotateY\('/)
-  assert.match(script, /fly\.style\.transform = 'translateZ\(2px\) rotateY\(0deg\)'/)
-  assert.match(script, /cover\.style\.transform = 'translateZ\(5px\) rotateY\(' \+ coverA/)
-  assert.equal(stage.includes('alt=""> alt=""'), false)
-  assert.match(stage, /<img id="sbPic" alt="">/)
-  assert.match(stage, /class="f b fly-back"><div class="fb-frame"><\/div><div class="shade"><\/div>/)
-  assert.equal(stage.includes('fb-text'), false)
+  assert.match(stage, /<video class="film" id="sbVideo"/)
+  assert.match(stage, /poster="\/storybook\/opening-book.webp"/)
+  assert.match(stage, /src="\/storybook\/opening-book.webp"/)
+  assert.match(css, /object-fit:cover/)
+  assert.match(css, /object-position:center center/)
+  assert.match(script, /prefers-reduced-motion/)
+  assert.match(script, /video\.play\(\)/)
+  assert.match(script, /fadeOut/)
+  assert.match(script, /duration - 0\.32/)
   assert.equal(sample.includes('sbStorybook'), true)
-  assert.equal(invitationHtml(template, '123e4567-e89b-12d3-a456-426614174000', customer).includes('flyZ'), false)
+  assert.equal(invitationHtml(template, '123e4567-e89b-12d3-a456-426614174000', customer).includes('sbVideo'), false)
+})
+
+test('sample opening assets exist and support byte-range playback', async t => {
+  const poster = new URL('../public/storybook/opening-book.webp', import.meta.url)
+  const video = new URL('../public/storybook/opening.mp4', import.meta.url)
+  const posterInfo = await stat(poster)
+  const videoInfo = await stat(video)
+  assert.ok(posterInfo.size > 1000)
+  assert.ok(videoInfo.size > 1000)
+  const bytes = await readFile(video)
+  assert.ok(bytes.indexOf(Buffer.from('moov')) < bytes.indexOf(Buffer.from('mdat')))
+
+  const types = { '.webp': 'image/webp', '.mp4': 'video/mp4' }
+  const files = {
+    '/storybook/opening-book.webp': { path: poster, size: posterInfo.size },
+    '/storybook/opening.mp4': { path: video, size: videoInfo.size },
+  }
+  const server = createServer((req, res) => {
+    const file = files[new URL(req.url, 'http://localhost').pathname]
+    if (!file) {
+      res.writeHead(404)
+      return res.end()
+    }
+    sendRange(req, res, types[extname(fileURLToPath(file.path))] || 'application/octet-stream', file.size, {
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'public, max-age=604800',
+    }, (start, end) => createReadStream(file.path, { start, end }).pipe(res))
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  const { port } = server.address()
+  const base = 'http://127.0.0.1:' + port
+
+  const posterResponse = await fetch(base + openingPoster)
+  assert.equal(posterResponse.status, 200)
+  assert.equal(posterResponse.headers.get('content-type'), 'image/webp')
+  assert.equal(posterResponse.headers.get('accept-ranges'), 'bytes')
+  assert.equal(posterResponse.headers.get('cache-control'), 'public, max-age=604800')
+  assert.equal((await posterResponse.arrayBuffer()).byteLength, posterInfo.size)
+
+  const videoResponse = await fetch(base + openingVideo)
+  assert.equal(videoResponse.status, 200)
+  assert.equal(videoResponse.headers.get('content-type'), 'video/mp4')
+  assert.equal(videoResponse.headers.get('accept-ranges'), 'bytes')
+
+  const ranged = await fetch(base + openingVideo, { headers: { Range: 'bytes=0-1' } })
+  assert.equal(ranged.status, 206)
+  assert.equal(ranged.headers.get('content-type'), 'video/mp4')
+  assert.equal(ranged.headers.get('accept-ranges'), 'bytes')
+  assert.equal(ranged.headers.get('content-range'), 'bytes 0-1/' + videoInfo.size)
+  assert.equal((await ranged.arrayBuffer()).byteLength, 2)
+})
+
+test('the production server injects the sample opening and serves ranged media', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'sb-sample-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  await mkdir(join(directory, 'dist/storybook'), { recursive: true })
+  await writeFile(join(directory, 'dist/index.html'), template)
+  await cp(new URL('../public/storybook/opening.mp4', import.meta.url), join(directory, 'dist/storybook/opening.mp4'))
+  await cp(new URL('../public/storybook/opening-book.webp', import.meta.url), join(directory, 'dist/storybook/opening-book.webp'))
+
+  const port = 18000 + Math.floor(Math.random() * 1000)
+  const child = spawn(process.execPath, [serverEntry], {
+    cwd: directory,
+    env: { ...process.env, PORT: String(port), LISTEN_HOST: '127.0.0.1', DATA_DIR: join(directory, 'data') },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  t.after(() => child.kill('SIGTERM'))
+
+  const base = 'http://127.0.0.1:' + port
+  const started = Date.now()
+  let sample
+  while (Date.now() - started < 8000) {
+    try {
+      sample = await fetch(base + '/sample')
+      if (sample.ok) break
+    } catch {}
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+  assert.ok(sample?.ok, 'sample server did not start')
+  const html = await sample.text()
+  assert.match(html, /id="sbStorybook"/)
+  assert.match(html, /\/storybook\/opening\.mp4/)
+  assert.match(html, /책을 눌러 펼쳐주세요/)
+
+  const order = await fetch(base + '/order')
+  const orderHtml = await order.text()
+  assert.equal(orderHtml.includes('sbStorybook'), false)
+  assert.equal(orderHtml.includes(openingVideo), false)
+
+  const invitation = await fetch(base + '/w/123e4567-e89b-12d3-a456-426614174000')
+  const invitationHtmlText = await invitation.text()
+  assert.equal(invitationHtmlText.includes('sbStorybook'), false)
+  assert.equal(invitationHtmlText.includes(openingVideo), false)
+  assert.equal(invitationHtmlText.includes('sb-storybook-arm'), false)
+
+  const video = await fetch(base + openingVideo, { headers: { Range: 'bytes=0-1023' } })
+  assert.equal(video.status, 206)
+  assert.equal(video.headers.get('content-type'), 'video/mp4')
+  assert.equal(video.headers.get('accept-ranges'), 'bytes')
+  assert.match(video.headers.get('content-range'), /^bytes 0-1023\//)
+  assert.equal(video.headers.get('cache-control'), 'public, max-age=604800')
+  assert.equal((await video.arrayBuffer()).byteLength, 1024)
+
+  const poster = await fetch(base + openingPoster)
+  assert.equal(poster.status, 200)
+  assert.equal(poster.headers.get('content-type'), 'image/webp')
+  assert.equal(poster.headers.get('accept-ranges'), 'bytes')
+  assert.equal(poster.headers.get('cache-control'), 'public, max-age=604800')
 })

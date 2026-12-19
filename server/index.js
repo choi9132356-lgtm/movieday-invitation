@@ -81,8 +81,9 @@ async function staticPage(req, res) {
     res.writeHead(404)
     return res.end()
   }
+  const openingAsset = path === '/storybook/opening.mp4' || path === '/storybook/opening-book.webp'
   return sendRange(req, res, types[extname(file)] || 'application/octet-stream', info.size,
-    { 'X-Content-Type-Options': 'nosniff', 'Cache-Control': appPage ? 'no-store' : 'no-cache' },
+    { 'X-Content-Type-Options': 'nosniff', 'Cache-Control': appPage ? 'no-store' : openingAsset ? 'public, max-age=604800' : 'no-cache' },
     (start, end) => createReadStream(file, { start, end }).on('error', () => res.destroy()).pipe(res))
 }
 
