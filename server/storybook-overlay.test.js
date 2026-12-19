@@ -157,7 +157,11 @@ test('the sample opening script plays the video and falls back cleanly', () => {
   assert.match(script, /addEventListener\('error'/)
   assert.equal(script.includes('timeupdate'), false)
   assert.equal(script.includes('duration - 0.32'), false)
-  assert.match(script, /matrix3d/)
+  assert.match(script, /translate3d\(/)
+  assert.match(script, /scale\(' \+ s \+ '\)/)
+  assert.equal(script.includes('matrix3d'), false)
+  assert.equal(script.includes('scaleX'), false)
+  assert.equal(script.includes('scaleY'), false)
   assert.match(script, /clipPath/)
   assert.match(script, /polygon\(/)
   assert.match(script, /sbPageCard/)
@@ -165,13 +169,37 @@ test('the sample opening script plays the video and falls back cleanly', () => {
   assert.equal(script.includes('Math.min(vw, corners'), false)
   assert.equal(script.includes('Math.min(vh, corners'), false)
   const track = script.slice(script.indexOf('var PAGE_TRACK'), script.indexOf('function lock'))
-  const early = [...track.matchAll(/\[(2\.\d+), ([0-9.]+),/g)].map(match => [Number(match[1]), Number(match[2])])
-  assert.ok(early.length >= 8)
-  for (const [time, left] of early) {
-    if (time <= 2.8) assert.ok(left < 0.12, 'early page left edge stays on the spine at ' + time)
+  const rows = [...track.matchAll(/\[([0-9.]+), ([0-9.]+), ([0-9.]+), ([0-9.]+), ([0-9.]+), ([0-9.]+), ([0-9.]+)\]/g)]
+    .map(match => match.slice(1).map(Number))
+  assert.ok(rows.length >= 16)
+  for (const row of rows) {
+    if (row[0] <= 2.8) assert.ok(row[1] < 0.12, 'early page left edge stays on the spine at ' + row[0])
+    if (row[0] >= 2.9 && row[0] <= 3.05) assert.ok(row[1] < 0.12, 'page left edge does not follow the cover at ' + row[0])
   }
-  assert.match(track, /\[2\.10,[^\]]+0\.767, 0\.806\]/)
-  assert.match(track, /\[2\.60,[^\]]+0\.561, 0\.586\]/)
+  assert.match(track, /\[2\.10,[^\]]+0\.758, 0\.798\]/)
+  assert.match(track, /\[2\.60,[^\]]+0\.554, 0\.588\]/)
+  for (const [vw, vh] of [[390, 844], [390, 700]]) {
+    const videoScale = Math.max(vw / 720, vh / 1280)
+    let previous = 0
+    for (const row of rows) {
+      const pageW = (row[3] - row[1]) * 720 * videoScale
+      const pageH = (row[4] - row[2]) * 1280 * videoScale
+      let fit = 0.965
+      if (row[0] > 4.8) fit = 0.965 + (1 - 0.965) * Math.min(1, (row[0] - 4.8) / 0.65)
+      let s = Math.min(1, (pageH / vh) * fit, (pageW / vw) * fit)
+      if (row[0] >= 5.15) {
+        let u = Math.min(1, (row[0] - 5.15) / 0.30)
+        u = u * u * (3 - 2 * u)
+        s = s + (1 - s) * u
+      }
+      assert.ok(s + 1e-9 >= previous, 'uniform scale stays non-decreasing at ' + row[0] + ' on ' + vw + 'x' + vh)
+      const scaleX = s
+      const scaleY = s
+      assert.equal(scaleX, scaleY, 'scaleX equals scaleY at ' + row[0])
+      previous = s
+    }
+    assert.ok(previous > 0.99, 'uniform scale reaches fullscreen on ' + vw + 'x' + vh)
+  }
   assert.match(css, /#sbPageCard/)
   assert.match(css, /height:auto/)
   assert.match(css, /aspect-ratio:4\/5/)
