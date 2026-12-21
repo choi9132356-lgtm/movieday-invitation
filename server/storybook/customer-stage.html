@@ -1,10 +1,12 @@
 <div id="sbStorybook" class="sb-root">
 <div class="stage" id="stage" role="button" tabindex="0" aria-label="동화책을 눌러 펼치기">
-  <img class="poster" id="sbPoster" src="/storybook/opening-book.webp" alt="" width="720" height="1280" decoding="sync" fetchpriority="high">
-  <video class="film" id="sbVideo" src="/storybook/opening-universal.mp4?v=2" muted playsinline webkit-playsinline preload="auto" poster="/storybook/opening-book.webp" fetchpriority="high" disablepictureinpicture disableremoteplayback></video>
-  <div class="prompt" id="prompt">
-    <span class="ko">책을 눌러 펼쳐주세요</span>
+  <div class="frame">
+    <img class="poster" id="sbPoster" src="/storybook/opening-book.webp" alt="" width="720" height="1280" decoding="sync" fetchpriority="high">
+    <video class="film" id="sbVideo" src="/storybook/opening-universal.mp4?v=2" muted playsinline webkit-playsinline preload="auto" poster="/storybook/opening-book.webp" fetchpriority="high" disablepictureinpicture disableremoteplayback></video>
+    <div class="prompt" id="prompt">
+      <span class="ko">책을 눌러 펼쳐주세요</span>
+    </div>
+    <button class="skip" id="sbSkip" type="button">건너뛰기</button>
   </div>
-  <button class="skip" id="sbSkip" type="button">건너뛰기</button>
 </div>
 </div>

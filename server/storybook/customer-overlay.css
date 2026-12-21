@@ -1,5 +1,6 @@
 #sbStorybook,#sbStorybook *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 #sbStorybook .stage{position:fixed;inset:0;z-index:40;overflow:hidden;touch-action:manipulation;cursor:pointer;background:#6d5b86}
+#sbStorybook .frame{position:absolute;inset:0}
 #sbStorybook .poster,#sbStorybook .film{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center center;display:block;pointer-events:none}
 #sbStorybook .poster,#sbStorybook .film{transition:opacity .12s ease}
 #sbStorybook .film{opacity:0;background:transparent}
@@ -14,6 +15,10 @@
 html.sb-locked,html.sb-locked body{overflow:hidden!important;background:#6d5b86}
 html.sb-reveal,html.sb-reveal body{background:#f4e4c8}
 html.sb-locked #app{transform-origin:50% 50vh}
+@media (min-width:32rem){
+  #sbStorybook .stage{display:flex;align-items:center;justify-content:center}
+  #sbStorybook .frame{position:relative;inset:auto;flex:none;width:min(29rem,calc(100dvh * 9 / 16),100%);height:min(100dvh,calc(29rem * 16 / 9));max-width:29rem;max-height:100dvh;aspect-ratio:9/16;overflow:hidden}
+}
 @media (prefers-reduced-motion:reduce){
   #sbStorybook .prompt,#sbStorybook .poster,#sbStorybook .film{transition:none}
 }
