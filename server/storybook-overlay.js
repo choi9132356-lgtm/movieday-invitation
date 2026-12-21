@@ -9,7 +9,7 @@ const script = readFileSync(resolve(directory, 'storybook/customer-overlay.js'),
 
 export const openingPoster = '/storybook/opening-book.webp'
 export const openingVideo = '/storybook/opening.mp4?v=2'
-export const universalOpeningVideo = '/storybook/opening-universal.mp4?v=2'
+export const universalOpeningVideo = '/storybook/opening-universal.mp4?v=3'
 
 const preload = '<link rel="preload" href="' + openingPoster + '" as="image" type="image/webp">'
   + '\n    <link rel="preload" href="' + universalOpeningVideo + '" as="video" type="video/mp4">'
@@ -27,12 +27,22 @@ const arm = `<script id="sb-storybook-arm">
     window.__sbWantOpen = true;
     var video = document.getElementById('sbVideo');
     if (video) {
-      video.muted = true;
-      video.defaultMuted = true;
+      video.muted = false;
+      video.defaultMuted = false;
+      video.volume = 1;
+      video.removeAttribute('muted');
       video.playsInline = true;
       try {
         var play = video.play();
-        if (play && play.catch) play.catch(function(){});
+        if (play && play.catch) play.catch(function(){
+          video.muted = true;
+          video.defaultMuted = true;
+          video.setAttribute('muted', '');
+          try {
+            var mutedPlay = video.play();
+            if (mutedPlay && mutedPlay.catch) mutedPlay.catch(function(){});
+          } catch (e2) {}
+        });
       } catch (e) {}
     }
     if (window.__sbBeginOpen) window.__sbBeginOpen();
@@ -44,10 +54,12 @@ const arm = `<script id="sb-storybook-arm">
   }
   addEventListener('pointerdown', arm, true);
   addEventListener('touchstart', arm, true);
+  addEventListener('click', arm, true);
   addEventListener('keydown', key, true);
   window.__sbDisarm = function(){
     removeEventListener('pointerdown', arm, true);
     removeEventListener('touchstart', arm, true);
+    removeEventListener('click', arm, true);
     removeEventListener('keydown', key, true);
   };
 })();

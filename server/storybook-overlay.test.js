@@ -43,6 +43,10 @@ function assertUniversalStorybook(html, label) {
   assert.match(html, /건너뛰기/)
   assert.match(html, /playsinline/)
   assert.match(html, /muted/)
+  assert.match(html, /video\.muted = false/)
+  assert.match(html, /video\.defaultMuted = false/)
+  assert.match(html, /video\.volume = 1/)
+  assert.match(html, /removeAttribute\('muted'\)/)
 }
 
 test('the storybook opening is injected into sample and published invitation documents', () => {
@@ -86,8 +90,8 @@ test('the storybook opening is injected into sample and published invitation doc
   assert.ok(sample.indexOf('id="sbVideo"') < sample.indexOf('id="sb-storybook-play"'))
   assert.ok(sample.indexOf('id="sb-storybook-play"') < sample.indexOf('<div id="app"></div>'))
   assert.match(sample, /<script type="module" crossorigin src="\/assets\/index-abc123\.js"><\/script>/)
-  assert.match(sample, /\/storybook\/opening-universal\.mp4\?v=2/)
-  assert.equal(universalOpeningVideo, '/storybook/opening-universal.mp4?v=2')
+  assert.match(sample, /\/storybook\/opening-universal\.mp4\?v=3/)
+  assert.equal(universalOpeningVideo, '/storybook/opening-universal.mp4?v=3')
   assert.equal(openingVideo, '/storybook/opening.mp4?v=2')
   assert.match(sample, /\/storybook\/opening-book\.webp/)
   assert.match(sample, /fetchpriority="high"/)
@@ -98,7 +102,7 @@ test('the storybook opening is injected into sample and published invitation doc
   assert.equal(sample.includes('PAGE_TRACK'), false)
 
   assertUniversalStorybook(published, 'published invitation')
-  assert.match(published, /\/storybook\/opening-universal\.mp4\?v=2/)
+  assert.match(published, /\/storybook\/opening-universal\.mp4\?v=3/)
   assert.match(published, /김민수 · 이지혜의 결혼식/)
   assert.match(published, /property="og:title" content="김민수 · 이지혜의 결혼식"/)
   assert.match(published, /property="og:description"/)
@@ -121,7 +125,7 @@ test('the universal opening dissolves into the invitation without a page card', 
 
   assert.match(stage, /<div class="frame">/)
   assert.match(stage, /<video class="film" id="sbVideo"/)
-  assert.match(stage, /src="\/storybook\/opening-universal\.mp4\?v=2"/)
+  assert.match(stage, /src="\/storybook\/opening-universal\.mp4\?v=3"/)
   assert.match(stage, /fetchpriority="high"/)
   assert.match(stage, /poster="\/storybook\/opening-book.webp"/)
   assert.match(stage, /src="\/storybook\/opening-book.webp"/)
@@ -140,6 +144,12 @@ test('the universal opening dissolves into the invitation without a page card', 
   assert.match(css, /#6d5b86/)
   assert.match(script, /prefers-reduced-motion/)
   assert.match(script, /video\.play\(\)/)
+  assert.match(script, /video\.muted = false/)
+  assert.match(script, /video\.defaultMuted = false/)
+  assert.match(script, /video\.volume = 1/)
+  assert.match(script, /removeAttribute\('muted'\)/)
+  assert.match(script, /playMutedFallback/)
+  assert.match(script, /video\.volume = 0/)
   assert.match(script, /fadeOut/)
   assert.match(script, /requestAnimationFrame/)
   assert.match(script, /cancelAnimationFrame/)
@@ -181,7 +191,7 @@ test('sample opening assets exist and support byte-range playback', async t => {
   assert.equal(bytes.includes(Buffer.from('mp4a')), false)
   const universalBytes = await readFile(universal)
   assert.ok(universalBytes.indexOf(Buffer.from('moov')) < universalBytes.indexOf(Buffer.from('mdat')))
-  assert.equal(universalBytes.includes(Buffer.from('mp4a')), false)
+  assert.equal(universalBytes.includes(Buffer.from('mp4a')), true)
 
   const types = { '.webp': 'image/webp', '.mp4': 'video/mp4' }
   const files = {
@@ -266,7 +276,7 @@ test('the production server injects the sample opening and serves ranged media',
   const html = await sample.text()
   assertUniversalStorybook(html, 'sample invitation')
   assert.match(html, /id="sbStorybook"/)
-  assert.match(html, /\/storybook\/opening-universal\.mp4\?v=2/)
+  assert.match(html, /\/storybook\/opening-universal\.mp4\?v=3/)
   assert.match(html, /책을 눌러 펼쳐주세요/)
   assert.match(html, /class="frame"/)
   assert.match(html, /min-width:32rem/)
