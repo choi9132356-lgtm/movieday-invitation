@@ -34,7 +34,7 @@ function assertNoStorybook(html, label) {
   assert.equal(html.includes(openingPoster), false, label + ' should not include opening poster')
 }
 
-function assertCustomerStorybook(html, label) {
+function assertUniversalStorybook(html, label) {
   assert.equal(html.includes('id="sbStorybook"'), true, label + ' should include sbStorybook')
   assert.equal(html.includes('id="sbPageCard"'), false, label + ' should not include sbPageCard')
   assert.equal(html.includes(universalOpeningVideo), true, label + ' should include universal opening video')
@@ -70,10 +70,7 @@ test('the storybook opening is injected into sample and published invitation doc
   assert.match(invitation, /김민수 · 이지혜의 결혼식/)
   assert.match(invitation, /property="og:title" content="김민수 · 이지혜의 결혼식"/)
   assertNoStorybook(order, 'order preview')
-  assert.equal(sample.includes('id="sbStorybook"'), true)
-  assert.equal(sample.includes('id="sbPageCard"'), false)
-  assert.equal(sample.includes(universalOpeningVideo), false)
-  assert.equal(sample.includes('/storybook/opening-universal.mp4'), false)
+  assertUniversalStorybook(sample, 'sample invitation')
   assert.equal(sample.includes('다시 보기'), false)
   assert.equal(sample.includes('김민수'), false)
   assert.match(sample, /preload="auto"/)
@@ -85,18 +82,18 @@ test('the storybook opening is injected into sample and published invitation doc
   assert.ok(sample.indexOf('id="sbVideo"') < sample.indexOf('id="sb-storybook-play"'))
   assert.ok(sample.indexOf('id="sb-storybook-play"') < sample.indexOf('<div id="app"></div>'))
   assert.match(sample, /<script type="module" crossorigin src="\/assets\/index-abc123\.js"><\/script>/)
-  assert.match(sample, /책을 눌러 펼쳐주세요/)
-  assert.match(sample, /건너뛰기/)
-  assert.match(sample, /\/storybook\/opening\.mp4\?v=2/)
+  assert.match(sample, /\/storybook\/opening-universal\.mp4\?v=2/)
+  assert.equal(universalOpeningVideo, '/storybook/opening-universal.mp4?v=2')
   assert.equal(openingVideo, '/storybook/opening.mp4?v=2')
   assert.match(sample, /\/storybook\/opening-book\.webp/)
   assert.match(sample, /fetchpriority="high"/)
   assert.equal(sample.includes('coverLeaf'), false)
   assert.equal(sample.includes('Once upon a time'), false)
   assert.equal(sample.split('id="sbStorybook"').length - 1, 1)
+  assert.match(sample, /transform = 'none'/)
+  assert.equal(sample.includes('PAGE_TRACK'), false)
 
-  assertCustomerStorybook(published, 'published invitation')
-  assert.equal(universalOpeningVideo, '/storybook/opening-universal.mp4?v=2')
+  assertUniversalStorybook(published, 'published invitation')
   assert.match(published, /\/storybook\/opening-universal\.mp4\?v=2/)
   assert.match(published, /김민수 · 이지혜의 결혼식/)
   assert.match(published, /property="og:title" content="김민수 · 이지혜의 결혼식"/)
@@ -108,52 +105,29 @@ test('the storybook opening is injected into sample and published invitation doc
   assert.ok(published.indexOf('id="sb-storybook-play"') < published.indexOf('<div id="app"></div>'))
 })
 
-test('the sample opening script plays the video and falls back cleanly', () => {
+test('the universal opening dissolves into the invitation without a page card', () => {
   const sample = sampleStorybookHtml(template)
-  const css = readFileSync(new URL('./storybook/overlay.css', import.meta.url), 'utf8')
-  const stage = readFileSync(new URL('./storybook/overlay-stage.html', import.meta.url), 'utf8')
-  const script = readFileSync(new URL('./storybook/overlay.js', import.meta.url), 'utf8')
-
-  assert.match(stage, /<video class="film" id="sbVideo"/)
-  assert.match(stage, /src="\/storybook\/opening\.mp4\?v=2"/)
-  assert.match(stage, /fetchpriority="high"/)
-  assert.match(stage, /poster="\/storybook\/opening-book.webp"/)
-  assert.match(stage, /src="\/storybook\/opening-book.webp"/)
-  assert.match(css, /object-fit:cover/)
-  assert.match(css, /object-position:center center/)
-  assert.match(css, /opacity \.35s ease/)
-  assert.match(script, /prefers-reduced-motion/)
-  assert.match(script, /video\.play\(\)/)
-  assert.match(script, /fadeOut/)
-  assert.match(script, /requestAnimationFrame/)
-  assert.match(script, /cancelAnimationFrame/)
-  assert.match(script, /duration - FADE_LEAD/)
-  assert.match(script, /FADE_LEAD = 0\.55/)
-  assert.match(script, /FADE_MS = 350/)
-  assert.match(script, /addEventListener\('playing'/)
-  assert.match(script, /addEventListener\('ended'/)
-  assert.match(script, /addEventListener\('error'/)
-  assert.equal(script.includes('timeupdate'), false)
-  assert.equal(script.includes('duration - 0.32'), false)
-  assert.equal(sample.includes('sbStorybook'), true)
-  assert.equal(sample.includes('id="sbPageCard"'), false)
-  assert.equal(css.includes('#sbPageCard'), false)
-  assert.equal(script.includes('sbPageCard'), false)
-  assert.equal(invitationHtml(template, invitationId, customer).includes('sbVideo'), false)
-})
-
-test('the customer opening dissolves into the invitation without a page card', () => {
   const published = customerStorybookHtml(invitationHtml(template, invitationId, customer))
   const css = readFileSync(new URL('./storybook/customer-overlay.css', import.meta.url), 'utf8')
   const stage = readFileSync(new URL('./storybook/customer-stage.html', import.meta.url), 'utf8')
   const script = readFileSync(new URL('./storybook/customer-overlay.js', import.meta.url), 'utf8')
 
+  assert.match(stage, /<video class="film" id="sbVideo"/)
   assert.match(stage, /src="\/storybook\/opening-universal\.mp4\?v=2"/)
+  assert.match(stage, /fetchpriority="high"/)
+  assert.match(stage, /poster="\/storybook\/opening-book.webp"/)
+  assert.match(stage, /src="\/storybook\/opening-book.webp"/)
   assert.equal(stage.includes('sbPageCard'), false)
   assert.equal(css.includes('#sbPageCard'), false)
   assert.equal(script.includes('sbPageCard'), false)
   assert.match(css, /object-fit:cover/)
+  assert.match(css, /object-position:center center/)
   assert.match(css, /#f4e4c8/)
+  assert.match(script, /prefers-reduced-motion/)
+  assert.match(script, /video\.play\(\)/)
+  assert.match(script, /fadeOut/)
+  assert.match(script, /requestAnimationFrame/)
+  assert.match(script, /cancelAnimationFrame/)
   assert.match(script, /FADE_AT = 5\.60/)
   assert.match(script, /FADE_MS = 1100/)
   assert.match(script, /smootherstep/)
@@ -162,9 +136,17 @@ test('the customer opening dissolves into the invitation without a page card', (
   assert.match(script, /transform = 'none'/)
   assert.match(script, /playbackRate = 1/)
   assert.match(script, /STALL_MS/)
+  assert.match(script, /addEventListener\('playing'/)
+  assert.match(script, /addEventListener\('ended'/)
   assert.match(script, /addEventListener\('error'/)
+  assert.equal(script.includes('timeupdate'), false)
+  assert.equal(sample.includes('sbStorybook'), true)
+  assert.equal(sample.includes('id="sbPageCard"'), false)
+  assert.match(sample, /transform = 'none'/)
+  assert.equal(sample.includes('PAGE_TRACK'), false)
   assert.match(published, /transform = 'none'/)
   assert.equal(published.includes('PAGE_TRACK'), false)
+  assert.equal(invitationHtml(template, invitationId, customer).includes('sbVideo'), false)
 })
 
 test('sample opening assets exist and support byte-range playback', async t => {
@@ -247,7 +229,10 @@ test('the production server injects the sample opening and serves ranged media',
   const port = 18000 + Math.floor(Math.random() * 1000)
   const child = spawn(process.execPath, [serverEntry], {
     cwd: directory,
-    env: { ...process.env, PORT: String(port), LISTEN_HOST: '127.0.0.1', DATA_DIR: join(directory, 'data') },
+    env: {
+      ...process.env, PORT: String(port), LISTEN_HOST: '127.0.0.1', DATA_DIR: join(directory, 'data'),
+      ADMIN_PASSWORD: 'test-pass',
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   t.after(() => child.kill('SIGTERM'))
@@ -264,12 +249,13 @@ test('the production server injects the sample opening and serves ranged media',
   }
   assert.ok(sample?.ok, 'sample server did not start')
   const html = await sample.text()
+  assertUniversalStorybook(html, 'sample invitation')
   assert.match(html, /id="sbStorybook"/)
-  assert.match(html, /\/storybook\/opening\.mp4\?v=2/)
+  assert.match(html, /\/storybook\/opening-universal\.mp4\?v=2/)
   assert.match(html, /책을 눌러 펼쳐주세요/)
   assert.equal(html.includes('id="sbPageCard"'), false)
-  assert.equal(html.includes(universalOpeningVideo), false)
-  assert.equal(html.includes('/storybook/opening-universal.mp4'), false)
+  assert.equal(html.includes(openingVideo), false)
+  assert.equal(html.includes('/storybook/opening.mp4?v=2'), false)
 
   const home = await fetch(base + '/', { redirect: 'manual' })
   const homeHtml = await home.text()
@@ -278,6 +264,17 @@ test('the production server injects the sample opening and serves ranged media',
   const order = await fetch(base + '/order')
   const orderHtml = await order.text()
   assertNoStorybook(orderHtml, 'order')
+
+  const adminAuth = { authorization: 'Basic ' + Buffer.from('admin:test-pass').toString('base64') }
+  const admin = await fetch(base + '/admin', { headers: adminAuth })
+  const adminHtml = await admin.text()
+  assert.equal(admin.status, 200)
+  assertNoStorybook(adminHtml, 'admin')
+
+  const adminOrders = await fetch(base + '/admin/orders', { headers: adminAuth })
+  const adminOrdersHtml = await adminOrders.text()
+  assert.equal(adminOrders.status, 200)
+  assertNoStorybook(adminOrdersHtml, 'admin orders')
 
   const missing = await fetch(base + '/w/' + invitationId)
   const missingHtml = await missing.text()
@@ -294,7 +291,7 @@ test('the production server injects the sample opening and serves ranged media',
   const invitation = await fetch(base + '/w/' + invitationId)
   const invitationHtmlText = await invitation.text()
   assert.equal(invitation.status, 200)
-  assertCustomerStorybook(invitationHtmlText, 'published invitation')
+  assertUniversalStorybook(invitationHtmlText, 'published invitation')
   assert.match(invitationHtmlText, /property="og:title" content="김민수 · 이지혜의 결혼식"/)
   assert.match(invitationHtmlText, /property="og:description"/)
   assert.match(invitationHtmlText, /property="og:image" content="https:\/\/invite\.movieday\.co\.kr\/api\/media\/cover-1"/)
