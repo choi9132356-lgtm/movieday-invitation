@@ -977,3 +977,188 @@ test('live checkout verifies PortOne and only advances an unpaid card order once
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM order_events WHERE kind='status'").get().n, 1)
   } finally { db.close() }
 })
+
+function decodeSmtpMessage(raw) {
+  const [headerPart, ...rest] = raw.split('\r\n\r\n')
+  const headers = headerPart.split(/\r?\n/)
+  const encoded = rest.join('\r\n\r\n').split('\r\n.\r\n')[0].replace(/\s/g, '')
+  const subjectLine = headers.find(line => line.toLowerCase().startsWith('subject:')) || ''
+  let subject = subjectLine.slice(8).trim()
+  const encodedSubject = /=\?UTF-8\?B\?([^?]+)\?=/.exec(subject)
+  if (encodedSubject) subject = Buffer.from(encodedSubject[1], 'base64').toString('utf8')
+  const toLine = headers.find(line => line.toLowerCase().startsWith('to:')) || ''
+  return {
+    to: toLine.slice(3).trim(),
+    subject,
+    text: Buffer.from(encoded, 'base64').toString('utf8'),
+  }
+}
+
+async function startSmtp(t, { fail = false } = {}) {
+  const messages = []
+  const smtp = createNetServer(socket => {
+    socket.write('220 ready\r\n')
+    let buffer = ''
+    let data = false
+    socket.on('data', chunk => {
+      buffer += chunk
+      if (!data) {
+        const lines = buffer.split(/\r?\n/)
+        buffer = lines.pop()
+        for (const line of lines) {
+          if (fail && (line.startsWith('MAIL FROM') || line === 'DATA')) {
+            socket.write('451 temporary failure\r\n')
+          } else if (line === 'AUTH LOGIN' || line.startsWith('MAIL FROM') || line.startsWith('RCPT TO') || line === 'EHLO movieday.local' || line === 'QUIT') {
+            socket.write('250 ok\r\n')
+          } else if (line === 'DATA') {
+            data = true
+            socket.write('354 go\r\n')
+          } else socket.write('235 ok\r\n')
+          if (line === 'QUIT') socket.end()
+        }
+      }
+      if (data && buffer.includes('\r\n.\r\n')) {
+        messages.push(buffer)
+        data = false
+        buffer = ''
+        socket.write('250 queued\r\n')
+      }
+    })
+  })
+  await new Promise(resolve => smtp.listen(0, '127.0.0.1', resolve))
+  t.after(() => smtp.close())
+  return { messages, port: smtp.address().port }
+}
+
+async function waitUntil(predicate, ms = 3000) {
+  const start = Date.now()
+  while (!(await predicate()) && Date.now() - start < ms) await new Promise(resolve => setTimeout(resolve, 20))
+}
+
+function liveCardEnv(extra = {}) {
+  return {
+    PORTONE_MODE: 'LIVE', PORTONE_LIVE_STORE_ID: 'store-1', PORTONE_LIVE_CHANNEL_KEY: 'live',
+    PORTONE_LIVE_API_SECRET: 'private-secret', ORDER_WEBHOOK_URL: '',
+    ...extra,
+  }
+}
+
+async function paidCardOrder(t, env) {
+  const { base, directory, auth } = await listen(t, liveCardEnv(env))
+  const created = await fetch(base + '/api/orders', { method: 'POST', body: orderForm({ design: 'ivory', paymentMethod: 'card' }) })
+  assert.equal(created.status, 201)
+  const receipt = await created.json()
+  const url = base + '/api/orders/access/' + receipt.statusPath.split('/').at(-1)
+  const post = (target, body = {}) => fetch(target, { method: 'POST', body: JSON.stringify(body) })
+  const start = await (await post(url + '/card/start')).json()
+  const realFetch = globalThis.fetch
+  t.mock.method(globalThis, 'fetch', async (target, options) => {
+    if (!String(target).startsWith('https://api.portone.io/')) return realFetch(target, options)
+    return Response.json({
+      status: 'PAID', id: start.paymentId, storeId: 'store-1', channel: { type: 'LIVE', key: 'live' },
+      currency: 'KRW', amount: { total: 10000 }, method: { type: 'PaymentMethodCard' },
+    })
+  })
+  return { base, directory, auth, receipt, url, post, start }
+}
+
+test('card payment sends one order-received email to the customer', async t => {
+  const smtp = await startSmtp(t)
+  const { base, directory, auth, receipt, url, post, start } = await paidCardOrder(t, {
+    ORDER_SMTP_HOST: '127.0.0.1',
+    ORDER_SMTP_PORT: String(smtp.port),
+    ORDER_SMTP_USER: 'mailer',
+    ORDER_SMTP_PASS: 'secret',
+    ORDER_MAIL_FROM: 'studio@example.com',
+  })
+  await waitUntil(() => smtp.messages.length >= 1)
+  assert.equal((await post(url + '/card/verify')).status, 200)
+  await waitUntil(() => smtp.messages.map(decodeSmtpMessage).some(mail => mail.subject.includes('주문 접수가 완료되었습니다')))
+  const decoded = smtp.messages.map(decodeSmtpMessage)
+  const received = decoded.filter(mail => mail.subject.includes('주문 접수가 완료되었습니다'))
+  assert.equal(received.length, 1)
+  assert.equal(received[0].to, 'guest@example.com')
+  assert.equal(received[0].subject, receipt.number + ' 청첩장 주문 접수가 완료되었습니다')
+  assert.match(received[0].text, /김민준 · 이서연 님의 청첩장 주문이 접수되었습니다/)
+  assert.match(received[0].text, new RegExp('주문번호 ' + receipt.number))
+  assert.match(received[0].text, /신용카드 결제가 확인되었습니다/)
+  assert.match(received[0].text, /캐릭터 시안 2장/)
+  assert.match(received[0].text, /\/order\/s\/[a-f0-9]{32}/)
+  assert.equal((await (await fetch(url)).json()).status, 'payment_confirmed')
+
+  const notify = () => post(base + '/api/orders/card/notify', { type: 'Transaction.Paid', data: { paymentId: start.paymentId } })
+  assert.equal((await notify()).status, 200)
+  assert.equal((await notify()).status, 200)
+  assert.equal((await post(url + '/card/verify')).status, 409)
+  await new Promise(resolve => setTimeout(resolve, 200))
+  assert.equal(smtp.messages.map(decodeSmtpMessage).filter(mail => mail.subject.includes('주문 접수가 완료되었습니다')).length, 1)
+
+  const order = (await (await fetch(base + '/api/admin/orders', { headers: auth })).json()).orders
+    .find(item => item.number === receipt.number)
+  const detail = await (await fetch(base + '/api/admin/orders/' + order.id, { headers: auth })).json()
+  assert.equal(detail.events.filter(event => event.kind === 'payment_mail').length, 1)
+  assert.ok(detail.events.some(event => event.kind === 'mail' && event.detail === 'sent'))
+  const db = new DatabaseSync(join(directory, 'invitations.sqlite'))
+  try {
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM order_events WHERE kind='payment_mail'").get().n, 1)
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM order_events WHERE kind='status'").get().n, 1)
+  } finally { db.close() }
+})
+
+test('repeated card confirmation does not send a second order-received email', async t => {
+  const smtp = await startSmtp(t)
+  const { base, receipt, url, post, start } = await paidCardOrder(t, {
+    ORDER_SMTP_HOST: '127.0.0.1',
+    ORDER_SMTP_PORT: String(smtp.port),
+    ORDER_SMTP_USER: 'mailer',
+    ORDER_SMTP_PASS: 'secret',
+    ORDER_MAIL_FROM: 'studio@example.com',
+  })
+  const notify = () => post(base + '/api/orders/card/notify', { type: 'Transaction.Paid', data: { paymentId: start.paymentId } })
+  await Promise.all([notify(), post(url + '/card/verify'), notify()])
+  await waitUntil(() => smtp.messages.map(decodeSmtpMessage).some(mail => mail.subject.includes('주문 접수가 완료되었습니다')))
+  assert.equal((await notify()).status, 200)
+  await new Promise(resolve => setTimeout(resolve, 200))
+  const received = smtp.messages.map(decodeSmtpMessage).filter(mail => mail.subject.includes('주문 접수가 완료되었습니다'))
+  assert.equal(received.length, 1)
+  assert.equal(received[0].to, 'guest@example.com')
+  assert.equal((await (await fetch(url)).json()).status, 'payment_confirmed')
+  assert.match(receipt.number, /^MD\d{6}-[A-Z2-9]{4}$/)
+})
+
+test('card payment stays confirmed when mail is unconfigured or SMTP fails', async t => {
+  const unconfigured = await paidCardOrder(t, {
+    ORDER_SMTP_HOST: undefined, ORDER_SMTP_PORT: undefined, ORDER_SMTP_USER: undefined,
+    ORDER_SMTP_PASS: undefined, ORDER_MAIL_FROM: undefined,
+  })
+  assert.equal((await unconfigured.post(unconfigured.url + '/card/verify')).status, 200)
+  assert.equal((await (await fetch(unconfigured.url)).json()).status, 'payment_confirmed')
+  const open = new DatabaseSync(join(unconfigured.directory, 'invitations.sqlite'))
+  try {
+    assert.equal(open.prepare("SELECT status FROM orders").get().status, 'payment_confirmed')
+    assert.equal(open.prepare("SELECT COUNT(*) AS n FROM order_events WHERE kind='payment_mail'").get().n, 1)
+    assert.equal(open.prepare("SELECT COUNT(*) AS n FROM order_events WHERE kind='mail'").get().n, 0)
+  } finally { open.close() }
+
+  const smtp = await startSmtp(t, { fail: true })
+  const failed = await paidCardOrder(t, {
+    ORDER_SMTP_HOST: '127.0.0.1',
+    ORDER_SMTP_PORT: String(smtp.port),
+    ORDER_SMTP_USER: 'mailer',
+    ORDER_SMTP_PASS: 'secret',
+    ORDER_MAIL_FROM: 'studio@example.com',
+  })
+  assert.equal((await failed.post(failed.url + '/card/verify')).status, 200)
+  assert.equal((await (await fetch(failed.url)).json()).status, 'payment_confirmed')
+  const order = (await (await fetch(failed.base + '/api/admin/orders', { headers: failed.auth })).json()).orders
+    .find(item => item.number === failed.receipt.number)
+  await waitUntil(async () => {
+    const detail = await (await fetch(failed.base + '/api/admin/orders/' + order.id, { headers: failed.auth })).json()
+    return detail.events.some(event => event.kind === 'mail' && String(event.detail).includes('"ok":false'))
+  })
+  const detail = await (await fetch(failed.base + '/api/admin/orders/' + order.id, { headers: failed.auth })).json()
+  assert.equal(detail.status, 'payment_confirmed')
+  assert.ok(detail.events.some(event => event.kind === 'payment_mail'))
+  assert.ok(detail.events.some(event => event.kind === 'mail' && String(event.detail).includes('"ok":false')))
+  assert.equal(smtp.messages.length, 0)
+})

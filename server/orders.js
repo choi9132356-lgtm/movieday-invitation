@@ -209,6 +209,28 @@ export function statusLetter({ groom, bride, number, statusUrl, bank, priceLabel
   }
 }
 
+export function paymentReceivedLetter({ groom, bride, number, statusUrl, priceLabel }) {
+  return {
+    subject: number + ' 청첩장 주문 접수가 완료되었습니다',
+    text: [
+      '안녕하세요, 무비데이스튜디오입니다.',
+      '',
+      groom + ' · ' + bride + ' 님의 청첩장 주문이 접수되었습니다.',
+      '주문번호 ' + number,
+      '',
+      '신용카드 결제가 확인되었습니다. 금액 ' + priceLabel,
+      '이제 캐릭터 시안 2장을 준비합니다. 시안이 준비되면 아래 진행 화면과 이메일로 안내드립니다.',
+      '',
+      '진행 상황과 시안 선택은 아래 주소에서만 확인할 수 있습니다. 다른 분에게는 보내지 마세요.',
+      statusUrl,
+      '',
+      productionTimeNotice,
+      '',
+      '무비데이스튜디오',
+    ].join('\n'),
+  }
+}
+
 export function customerLetter({ groom, bride, guestUrl, manageUrl }) {
   return {
     subject: groom + ' · ' + bride + ' 님의 모바일 청첩장',
@@ -1487,6 +1509,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
 
   const confirmCard = db.prepare("UPDATE orders SET status = 'payment_confirmed', updated_at = ? WHERE id = ? AND status = 'awaiting_payment'")
   const findCard = db.prepare("SELECT * FROM orders WHERE json_extract(payload, '$.cardId') = ? LIMIT 1")
+  const paymentMailClaimed = db.prepare("SELECT 1 FROM order_events WHERE order_id = ? AND kind = 'payment_mail' LIMIT 1")
 
   async function cardPayment(req, res, action, token) {
     res.setHeader('Cache-Control', 'no-store')
@@ -1525,7 +1548,10 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     db.exec('BEGIN IMMEDIATE')
     try {
       const changed = confirmCard.run(now, order.id).changes
-      if (changed) insertEvent.run(order.id, 'status', JSON.stringify(event), now)
+      if (changed) {
+        insertEvent.run(order.id, 'status', JSON.stringify(event), now)
+        if (!paymentMailClaimed.get(order.id)) insertEvent.run(order.id, 'payment_mail', 'queued', now)
+      }
       db.exec('COMMIT')
       if (!changed) return json(res, 200, { received: true })
     } catch (error) {
@@ -1534,8 +1560,29 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     }
     deliverWebhook(order.id, { event: event.to, orderId: order.id, from: event.from, to: event.to,
       changedAt: now, source: 'portone' }, { required: true })
-    rememberSheet(readOrder.get(order.id), req)
+    const confirmed = readOrder.get(order.id)
+    rememberSheet(confirmed, req)
+    sendCardPaymentMail(req, confirmed)
     json(res, 200, { verified: true })
+  }
+
+  function sendCardPaymentMail(req, order) {
+    if (!order?.email) return
+    try {
+      const token = ensureAccessToken(order)
+      sendOrderMail(req, order.email, paymentReceivedLetter({
+        groom: order.groom, bride: order.bride, number: order.number,
+        statusUrl: originFor(req, '/order/s/' + token),
+        priceLabel: formatKrw(order.amount),
+      }), order.id, { markDelivery: false })
+    } catch (error) {
+      const fields = mailFailureFields(error)
+      logMailFailure(error)
+      insertEvent.run(order.id, 'mail', JSON.stringify({
+        ok: false,
+        error: [fields.code, fields.command, fields.responseCode, fields.response].filter(Boolean).join(' ').slice(0, 300),
+      }), Date.now())
+    }
   }
 
   const orderPath = /^\/api\/admin\/orders\/([0-9a-f-]{36})$/
