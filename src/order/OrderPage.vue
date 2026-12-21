@@ -2,7 +2,7 @@
 import CardPayment from './CardPayment.vue'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { accountSides, emptyAccounts } from '../accounts.js'
-import { compileProfile, consentVersion, defaultGreeting, emptyProfileForm, productionTimeNotice, profileLimits } from '../order-shared.js'
+import { animationEditLockedNotice, compileProfile, consentVersion, defaultGreeting, emptyProfileForm, productionTimeNotice, profileLimits } from '../order-shared.js'
 import { weddingTime } from '../wedding-date.js'
 import BusinessFooter from './BusinessFooter.vue'
 import ContactBlock from './ContactBlock.vue'
@@ -296,6 +296,7 @@ async function sendOrder() {
           <li>완성</li>
         </ol>
         <p class="order-price">결제가 확인되면 시안 2장 중 하나를 고르고, 그 시안으로 청첩장과 초대 영상이 만들어집니다. 이름, 예식 일시, 예식장은 영상·자막·내레이션에 입력한 그대로 들어갑니다. 신청 후 입력 실수는 고칠 수 없고, 저희 실수로 잘못 나온 경우에만 다시 만듭니다. {{ productionTimeNotice }}</p>
+        <p class="order-lock-notice" role="note">{{ animationEditLockedNotice }} 갤러리 사진, 인사말, 계좌, 주소와 오시는 길 안내는 완성 뒤에도 수정할 수 있습니다.</p>
         <p v-if="closed" class="order-error" role="status">오늘은 신청이 마감되었습니다. 내일 다시 신청해 주세요.</p>
         <p v-if="error" class="order-error" role="alert">{{ error }}</p>
 
@@ -463,6 +464,7 @@ async function sendOrder() {
       <dialog ref="reviewDialog" class="order-review" @cancel.prevent="closeReview">
         <h2>영상에 들어갈 내용</h2>
         <p>아래 이름, 예식 일시, 예식장은 초대 영상의 자막과 내레이션에 입력하신 그대로 들어갑니다. 신청한 뒤에는 입력 실수로 이 글을 바꿀 수 없습니다. 결과가 저희 실수로 잘못 나온 경우에만 다시 만듭니다.</p>
+        <p class="order-lock-notice" role="note">{{ animationEditLockedNotice }}</p>
         <dl>
           <dt>신랑</dt><dd>{{ form.profiles.groom.name }}</dd>
           <dt>신부</dt><dd>{{ form.profiles.bride.name }}</dd>

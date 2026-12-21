@@ -176,3 +176,47 @@ export function addMonths(date, months) {
 export function formatKrw(amount) {
   return new Intl.NumberFormat('ko-KR').format(amount) + '원'
 }
+
+export const animationEditLockedNotice = '한 번 만들어진 애니메이션은 수정이 불가능합니다. 신랑·신부 기본사진, 이름, 예식장소, 예식일, 신랑·신부 특징은 애니메이션 제작에 바로 반영되므로 제작 완료 후에는 수정할 수 없습니다.'
+
+export const invitationAnimationFields = [
+  'video', 'videoPoster', 'cover', 'ending', 'mapPin',
+  'groomPortrait', 'bridePortrait',
+  'groomProfileVideo', 'brideProfileVideo',
+  'groomProfileImage', 'brideProfileImage',
+]
+
+export const invitationAnimationCreatedFields = [
+  'video', 'cover', 'groomProfileVideo', 'brideProfileVideo',
+  'groomProfileImage', 'brideProfileImage',
+]
+
+export const customerAnimationAssetKeys = [
+  ...invitationAnimationFields,
+  'groomFaces', 'brideFaces', 'groomFace', 'brideFace',
+  'animation', 'regenerate', 'characterDraft', 'character-draft',
+]
+
+export const customerLockedFieldKeys = [
+  'groom', 'bride', 'date', 'time', 'venue', 'hall', 'profiles',
+  ...customerAnimationAssetKeys,
+]
+
+export function invitationAnimationCreated(data) {
+  if (!data || typeof data !== 'object') return false
+  return invitationAnimationCreatedFields.some(field => {
+    const value = data[field]
+    if (!value) return false
+    if (typeof value === 'string') return Boolean(value)
+    return Boolean(value.id || value.src)
+  })
+}
+
+export function animationMediaSnapshot(data) {
+  return Object.fromEntries(invitationAnimationFields.map(field => {
+    const value = data?.[field]
+    if (!value) return [field, null]
+    if (typeof value === 'string') return [field, value]
+    return [field, value.id || value.src || null]
+  }))
+}

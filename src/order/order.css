@@ -46,6 +46,15 @@
   box-shadow: var(--shadow);
 }
 .order-price { margin: .9rem 0 0; padding: 1rem 1.05rem; }
+.order-lock-notice {
+  margin: .85rem 0 0;
+  padding: .9rem 1rem;
+  border-radius: 1rem;
+  background: #f4efe6;
+  color: #3f3832;
+  font-size: .94rem;
+  line-height: 1.65;
+}
 .order-beta {
   margin: .75rem 0 0;
   padding: .85rem 1rem;
