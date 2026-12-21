@@ -3,7 +3,7 @@ import CardPayment from './CardPayment.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import BusinessFooter from './BusinessFooter.vue'
 import ContactBlock from './ContactBlock.vue'
-import { productionTimeNotice } from '../order-shared.js'
+import { animationEditLockedNotice, productionTimeNotice } from '../order-shared.js'
 import './order.css'
 
 const token = location.pathname.replace(/\/+$/, '').split('/').pop()
@@ -185,7 +185,8 @@ async function choose() {
             <button type="button" @click="copyLink(order.invitationUrl, 'guest')">{{ copied === 'guest' ? '복사했습니다' : '복사' }}</button>
           </p>
           <h2>청첩장 수정·방명록 관리 링크</h2>
-          <p class="order-note">사진, 인사말, 계좌, 오시는 길과 방명록을 관리합니다. 남에게 공유하지 마세요.</p>
+          <p class="order-note">갤러리 사진, 인사말, 계좌, 주소, 오시는 길과 방명록을 관리합니다. 남에게 공유하지 마세요.</p>
+          <p class="order-lock-notice" role="note">{{ animationEditLockedNotice }}</p>
           <p class="order-link-row">
             <input :value="order.manageUrl" readonly aria-label="신랑신부 관리용 링크" @focus="$event.target.select()">
             <button type="button" @click="copyLink(order.manageUrl, 'manage')">{{ copied === 'manage' ? '복사했습니다' : '복사' }}</button>

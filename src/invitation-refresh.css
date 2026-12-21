@@ -263,8 +263,17 @@
 .couple-edit-panel h2 { margin: 0; font-size: 1.25rem; }
 .couple-edit-panel header button, .couple-edit-actions button { border: 1px solid var(--mv-line); background: transparent; border-radius: .8rem; min-height: 2.6rem; padding: 0 .8rem; }
 .couple-edit-note, .couple-edit-panel p { color: var(--mv-muted); font-size: .9rem; }
-.couple-edit-tabs { display: flex; gap: .35rem; margin: .4rem 0 .8rem; }
-.couple-edit-tabs button { flex: 1; border: 1px solid var(--mv-line); background: var(--mv-sand); border-radius: 999px; min-height: 2.4rem; color: var(--mv-ink); }
+.couple-edit-lock { color: var(--mv-ink); background: #f4efe6; border-radius: .8rem; padding: .75rem .85rem; font-size: .9rem; line-height: 1.55; }
+.couple-edit-badge { display: inline-block; justify-self: start; width: max-content; margin-left: .35rem; padding: .1rem .45rem; border-radius: 999px; background: #efe4d4; color: #6b5344; font-size: .72rem; font-weight: 700; }
+.couple-edit-caption { margin: .2rem 0 .45rem; font-weight: 700; color: var(--mv-ink); }
+.couple-edit-locked-photos { margin-bottom: 1rem; padding: .75rem; border: 1px solid var(--mv-line); border-radius: .9rem; background: #faf6f0; }
+.couple-edit-faces { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.couple-edit-faces figure { margin: 0; }
+.couple-edit-faces img { width: 100%; height: 6.5rem; object-fit: cover; border-radius: .6rem; }
+.couple-edit-panel input[readonly], .couple-edit-panel textarea[readonly] { background: #f3eee6; color: #5c564e; }
+.couple-edit-info fieldset { border: 1px solid var(--mv-line); border-radius: .9rem; margin: 0 0 .7rem; }
+.couple-edit-tabs { display: flex; flex-wrap: wrap; gap: .35rem; margin: .4rem 0 .8rem; }
+.couple-edit-tabs button { flex: 1 1 4.6rem; border: 1px solid var(--mv-line); background: var(--mv-sand); border-radius: 999px; min-height: 2.4rem; padding: 0 .45rem; color: var(--mv-ink); white-space: nowrap; }
 .couple-edit-tabs button.on { background: var(--mv-green); color: #fffdf8; border-color: var(--mv-green); }
 .couple-edit-panel label { display: grid; gap: .3rem; font-weight: 650; font-size: .9rem; margin-bottom: .7rem; }
 .couple-edit-panel input, .couple-edit-panel textarea { width: 100%; border: 1px solid var(--mv-line); border-radius: .8rem; background: var(--mv-cream); padding: .65rem .75rem; font: inherit; }
@@ -273,7 +282,7 @@
 .couple-edit-photos img { width: 3.2rem; height: 3.2rem; object-fit: cover; border-radius: .55rem; }
 .couple-edit-photos button, .couple-edit-file { font-size: .8rem; }
 .couple-edit-accounts fieldset { border: 1px solid var(--mv-line); border-radius: .9rem; margin: 0 0 .7rem; }
-.couple-edit-save { background: var(--mv-green-deep); color: #fffdf8; border-color: var(--mv-green-deep); }
+.couple-edit-actions .couple-edit-save { background: var(--mv-green-deep); color: #fffdf8; border-color: var(--mv-green-deep); }
 .couple-edit-error { color: #8d2f2a; background: #fdf4f3; border-radius: .8rem; padding: .7rem .8rem; }
 .couple-edit-actions { display: grid; gap: .4rem; margin-top: .4rem; }
 
