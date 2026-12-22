@@ -247,7 +247,7 @@ function navigateSection(event) {
       <h2 id="video-title">영상으로 전하는 초대</h2>
       <div v-if="video.src && !videoFailed" class="video-frame">
         <video ref="videoPlayer" :src="video.src" :poster="video.poster || undefined"
-          controls playsinline preload="none" @playing="videoStarted = true" @error="videoFailed = true">
+          controls playsinline preload="metadata" @playing="videoStarted = true" @error="videoFailed = true">
           브라우저에서 영상 재생을 지원하지 않습니다.
         </video>
         <img v-if="!videoStarted" class="video-poster" :src="video.poster || coverImage" alt="" loading="lazy">
