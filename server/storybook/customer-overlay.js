@@ -6,6 +6,7 @@
   var skip = document.getElementById('sbSkip');
   var reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
   var opened = false, finished = false, fading = false, revealed = false, instant = false;
+  var primed = false, priming = false;
   var FADE_AT = 5.60;
   var FADE_MS = 1100;
   var STALL_MS = 2500;
@@ -183,8 +184,10 @@
   function armPlayback(){
     video.playsInline = true;
     video.playbackRate = 1;
+    video.preload = 'auto';
     video.setAttribute('playsinline', '');
     video.setAttribute('webkit-playsinline', '');
+    video.setAttribute('preload', 'auto');
     if (opened || window.__sbWantOpen) return;
     video.muted = true;
     video.defaultMuted = true;
@@ -208,7 +211,73 @@
     video.setAttribute('muted', '');
   }
 
+  function warmMedia(){
+    var src = video.getAttribute('src') || video.currentSrc || video.src;
+    if (!src) return;
+    try {
+      fetch(src, { cache: 'force-cache', credentials: 'same-origin' }).catch(function(){});
+    } catch (e) {}
+  }
+
+  function finishPrime(){
+    priming = false;
+    primed = true;
+    if (opened || window.__sbWantOpen || finished) return;
+    try { video.pause(); } catch (e) {}
+    mutePlayback();
+  }
+
+  function primePlayback(){
+    if (opened || primed || priming || finished || fading || reduce.matches) return;
+    if (window.__sbWantOpen) return;
+    if (video.readyState < 2) return;
+    priming = true;
+    mutePlayback();
+    video.playsInline = true;
+    var attempt;
+    try { attempt = video.play(); } catch (e) { priming = false; return; }
+    function afterPlay(){
+      if (opened || window.__sbWantOpen) {
+        priming = false;
+        primed = true;
+        return;
+      }
+      if (video.requestVideoFrameCallback) {
+        var primedFrame = false;
+        video.requestVideoFrameCallback(function(){
+          if (primedFrame) return;
+          primedFrame = true;
+          finishPrime();
+        });
+        setTimeout(function(){
+          if (primedFrame) return;
+          primedFrame = true;
+          finishPrime();
+        }, 120);
+        return;
+      }
+      finishPrime();
+    }
+    if (attempt && typeof attempt.then === 'function') {
+      attempt.then(afterPlay).catch(function(){ priming = false; });
+    } else {
+      afterPlay();
+    }
+  }
+
+  function revealPaintedFrame(){
+    if (!opened || revealed || finished || fading) return;
+    if (video.requestVideoFrameCallback) {
+      video.requestVideoFrameCallback(function(){
+        if (playbackAdvancing() || (!video.paused && video.readyState >= 2)) showVideo();
+      });
+      return;
+    }
+    if (playbackAdvancing()) showVideo();
+  }
+
   function onPlayStarted(){
+    revealPaintedFrame();
     if (playbackAdvancing()) showVideo();
     startWatch();
     startStall();
@@ -230,6 +299,10 @@
 
   function playVideo(){
     enableSound();
+    if (!video.paused) {
+      onPlayStarted();
+      return;
+    }
     var attempt;
     try { attempt = video.play(); } catch (e) { playMutedFallback(); return; }
     if (attempt && typeof attempt.then === 'function') {
@@ -246,6 +319,8 @@
     if (finished || fading) return;
     if (opened && (!video.paused || reduce.matches)) return;
     opened = true;
+    priming = false;
+    root.classList.add('sb-opening');
     prompt.style.opacity = '0';
     stage.style.cursor = 'default';
     markAdvance();
@@ -255,6 +330,7 @@
 
   lock();
   armPlayback();
+  warmMedia();
   window.__sbBeginOpen = open;
   stage.addEventListener('pointerdown', function(event){
     if (event.button) return;
@@ -283,9 +359,11 @@
       fadeOut(true);
     });
   }
+  video.addEventListener('loadeddata', primePlayback);
+  video.addEventListener('canplay', primePlayback);
   video.addEventListener('playing', function(){
     if (!opened) return;
-    showVideo();
+    revealPaintedFrame();
     markAdvance();
     startWatch();
     startStall();
@@ -295,4 +373,5 @@
   if (video.error) fadeOut(true);
   if (reduce.matches) fadeOut(true);
   else if (window.__sbWantOpen) open();
+  else primePlayback();
 })();

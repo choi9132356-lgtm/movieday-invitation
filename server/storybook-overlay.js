@@ -21,12 +21,14 @@ const arm = `<script id="sb-storybook-arm">
   document.documentElement.classList.add('sb-locked');
   document.documentElement.classList.remove('mv-splash');
   window.__sbWantOpen = false;
+  window.__sbPlayArmed = false;
   function arm(event){
     if (event.type === 'pointerdown' && event.button) return;
     if (event.target && event.target.closest && event.target.closest('#sbSkip')) return;
     window.__sbWantOpen = true;
     var video = document.getElementById('sbVideo');
-    if (video) {
+    if (video && !window.__sbPlayArmed) {
+      window.__sbPlayArmed = true;
       video.muted = false;
       video.defaultMuted = false;
       video.volume = 1;
