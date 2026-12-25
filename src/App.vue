@@ -54,9 +54,15 @@ const portraits = {
   신부: invitation.bridePortrait || '/storybook/bride-portrait.jpg',
 }
 const coverFailed = ref(false)
-const holdHeavyMedia = ref(typeof document !== 'undefined' && document.documentElement.classList.contains('sb-locked'))
+const holdHeavyMedia = ref(typeof document !== 'undefined' && document.documentElement.classList.contains('sb-locked') && !window.__sbMainMedia)
 function releaseHeavyMedia() {
   holdHeavyMedia.value = false
+}
+function mediaFallback(event, fallback) {
+  const node = event.currentTarget
+  if (!fallback || node.dataset.fallbackUsed) return
+  node.dataset.fallbackUsed = '1'
+  node.src = fallback
 }
 const directions = computed(() => [
   { label: '지하철', icon: '🚇', text: venue.value.subway },
@@ -104,7 +110,10 @@ const navItems = computed(() => [
   { id: 'guestbook', label: '방명록', show: Boolean(props.invitationId || offlineSample || props.preview) },
 ].filter(item => item.show))
 onMounted(() => {
-  if (holdHeavyMedia.value) window.addEventListener('sb-opening-done', releaseHeavyMedia)
+  if (holdHeavyMedia.value) {
+    if (window.__sbMainMedia || window.__sbBlobReady) releaseHeavyMedia()
+    else window.addEventListener('sb-main-media', releaseHeavyMedia)
+  }
   if (!props.preview) document.title = title + ' | 무비데이'
   clock = setInterval(() => { now.value = new Date() }, 1000)
   const motionOk = window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches && 'IntersectionObserver' in window
@@ -123,7 +132,7 @@ onMounted(() => {
   document.querySelectorAll('.page section[id]').forEach(section => sectionSpy.observe(section))
 })
 onUnmounted(() => {
-  window.removeEventListener('sb-opening-done', releaseHeavyMedia)
+  window.removeEventListener('sb-main-media', releaseHeavyMedia)
   revealer?.disconnect()
   sectionSpy?.disconnect()
   clearInterval(clock)
@@ -230,7 +239,7 @@ function navigateSection(event) {
 
   <main class="page" :data-design="design">
     <section id="cover" class="cover" aria-labelledby="names">
-      <img class="storybook-cover" :src="holdHeavyMedia ? null : (coverFailed ? weddingArtwork : coverImage)" :alt="title + ' 표지'" width="1122" height="1402" fetchpriority="high" @error.once="coverFailed = true">
+      <img class="storybook-cover" :src="holdHeavyMedia ? null : (coverFailed ? weddingArtwork : coverImage)" :alt="title + ' 표지'" width="1122" height="1402" fetchpriority="high" @error="mediaFallback($event, invitation.coverFallback); coverFailed = !invitation.coverFallback">
       <div class="cover-text">
         <p class="eyebrow">THE WEDDING OF</p>
         <h1 id="names">{{ couple.groom }} <span>&amp;</span> {{ couple.bride }}</h1>
@@ -253,10 +262,10 @@ function navigateSection(event) {
       <h2 id="video-title">영상으로 전하는 초대</h2>
       <div v-if="video.src && !videoFailed" class="video-frame">
         <video ref="videoPlayer" :src="holdHeavyMedia ? null : video.src" :poster="holdHeavyMedia ? null : (video.poster || undefined)"
-          controls playsinline preload="none" @playing="videoStarted = true" @error="videoFailed = true">
+          controls playsinline preload="auto" @playing="videoStarted = true" @error="video.fallback && $event.currentTarget.src !== video.fallback ? ($event.currentTarget.src = video.fallback) : (videoFailed = true)">
           브라우저에서 영상 재생을 지원하지 않습니다.
         </video>
-        <img v-if="!videoStarted" class="video-poster" :src="holdHeavyMedia ? null : (video.poster || coverImage)" alt="" loading="lazy">
+        <img v-if="!videoStarted" class="video-poster" :src="holdHeavyMedia ? null : (video.poster || coverImage)" alt="" fetchpriority="high" @error="mediaFallback($event, video.posterFallback || invitation.coverFallback)">
         <button v-if="!videoStarted" type="button" class="video-play" @click="playInvitation">
           <span>초대 영상 보기</span>
         </button>
@@ -294,8 +303,8 @@ function navigateSection(event) {
       <h2 id="gallery-title">우리의 순간</h2>
       <div id="gallery-photos" class="gallery">
         <button v-for="(photo, index) in visiblePhotos" :key="photo.src" type="button" @click="showPhoto(index)" :aria-label="photo.alt + ' 크게 보기'">
-          <img :src="holdHeavyMedia ? null : photo.src" :alt="photo.alt" loading="lazy"
-            :style="photo.position && { objectPosition: `${photo.position[0]}% ${photo.position[1]}%` }">
+          <img :src="holdHeavyMedia ? null : photo.src" :alt="photo.alt" :loading="index < 4 ? 'eager' : 'lazy'" :fetchpriority="index < 2 ? 'high' : 'auto'"
+            :style="photo.position && { objectPosition: `${photo.position[0]}% ${photo.position[1]}%` }" @error="mediaFallback($event, photo.fallback)">
         </button>
       </div>
       <button v-if="remainingPhotos" type="button" class="button gallery-toggle"

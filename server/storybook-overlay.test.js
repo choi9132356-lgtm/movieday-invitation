@@ -190,6 +190,8 @@ test('the universal opening dissolves into the invitation without a page card', 
   assert.match(script, /blob:/)
   assert.match(script, /sb-waiting/)
   assert.match(script, /sb-opening-done/)
+  assert.match(sample, /sb-main-media/)
+  assert.match(sample, /2500/)
   assert.match(css, /sb-film-ready/)
   assert.match(css, /translateZ\(0\)/)
   assert.match(script, /if \(!video\.paused\)/)
