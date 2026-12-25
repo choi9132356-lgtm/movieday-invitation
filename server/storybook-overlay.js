@@ -9,13 +9,16 @@ const script = readFileSync(resolve(directory, 'storybook/customer-overlay.js'),
 
 export const openingPoster = '/storybook/opening-book.webp'
 export const openingVideo = '/storybook/opening.mp4?v=2'
-export const universalOpeningVideo = '/storybook/opening-universal.mp4?v=5'
+export const universalOpeningVideo = '/storybook/opening-universal.mp4?v=6'
+export const openingFilmBytes = 615006
+export const openingPosterBytes = 243620
+export const openingFilmCdn = 'https://cdn.jsdelivr.net/gh/choi9132356-lgtm/movieday-invitation@feat/mobile-invitation-mvp/public/storybook/opening-universal.mp4?v=6'
+export const openingPosterCdn = 'https://cdn.jsdelivr.net/gh/choi9132356-lgtm/movieday-invitation@feat/mobile-invitation-mvp/public/storybook/opening-book.webp'
 
-const preload = '<link rel="preload" href="' + openingPoster + '" as="image" type="image/webp">'
-  + '\n    <link rel="preload" href="' + universalOpeningVideo + '" as="fetch" crossorigin>'
+const preload = '<link rel="preload" href="' + openingPosterCdn + '" as="image" type="image/webp" crossorigin>'
 
-// Runs before the book markup. Fetch the whole opening immediately, and remember
-// a tap during HTML parse so playback can start once the blob is ready.
+// Runs before the book markup. Prefer the CDN copy, fall back to same-origin,
+// and keep the cover closed until the whole file is in memory.
 const arm = `<script id="sb-storybook-arm">
 (function(){
   document.documentElement.classList.add('sb-locked');
@@ -25,24 +28,62 @@ const arm = `<script id="sb-storybook-arm">
   window.__sbBlobReady = false;
   window.__sbBlobUrl = '';
   window.__sbFilmUrl = '${universalOpeningVideo}';
-  window.__sbFilmFetch = fetch(window.__sbFilmUrl, { cache: 'force-cache', credentials: 'same-origin' })
-    .then(function(res){
+  window.__sbFilmCdn = '${openingFilmCdn}';
+  window.__sbFilmBytes = ${openingFilmBytes};
+  window.__sbPosterUrl = '${openingPoster}';
+  window.__sbPosterCdn = '${openingPosterCdn}';
+  function acceptFilm(blob){
+    if (window.__sbBlobReady || !blob || blob.size !== window.__sbFilmBytes) return false;
+    window.__sbBlobUrl = URL.createObjectURL(blob);
+    window.__sbBlobReady = true;
+    document.documentElement.classList.add('sb-film-ready');
+    if (window.__sbAttachFilm) window.__sbAttachFilm();
+    return true;
+  }
+  function fetchFilm(url, credentials){
+    var check = url === window.__sbFilmCdn
+      ? fetch(url, { method: 'HEAD', cache: 'force-cache', credentials: credentials, mode: 'cors' }).then(function(head){
+          var length = Number(head.headers.get('content-length') || 0);
+          if (!head.ok || (length && length !== window.__sbFilmBytes)) throw new Error('stale');
+        })
+      : Promise.resolve();
+    return check.then(function(){
+      return fetch(url, { cache: 'force-cache', credentials: credentials, mode: 'cors' });
+    }).then(function(res){
       if (!res.ok) throw new Error('film');
+      var length = Number(res.headers.get('content-length') || 0);
+      if (length && length !== window.__sbFilmBytes) throw new Error('stale');
+      window.__sbFilmHeaders = true;
       return res.blob();
-    })
-    .then(function(blob){
-      window.__sbBlobUrl = URL.createObjectURL(blob);
-      window.__sbBlobReady = true;
-      if (window.__sbAttachFilm) window.__sbAttachFilm();
-      return window.__sbBlobUrl;
-    })
-    .catch(function(){
+    }).then(function(blob){
+      if (!acceptFilm(blob)) throw new Error('film');
+      return blob;
+    });
+  }
+  var originStarted = false;
+  function startOriginFilm(){
+    if (originStarted || window.__sbBlobReady) return;
+    originStarted = true;
+    fetchFilm(window.__sbFilmUrl, 'same-origin').catch(function(){
+      if (window.__sbBlobReady) return;
       window.__sbFilmFailed = true;
+      document.documentElement.classList.add('sb-film-ready');
       if (window.__sbAttachFilm) window.__sbAttachFilm();
     });
+  }
+  window.__sbFilmFetch = fetchFilm(window.__sbFilmCdn, 'omit').catch(function(){
+    startOriginFilm();
+  });
+  setTimeout(function(){
+    if (!window.__sbBlobReady && !window.__sbFilmHeaders) startOriginFilm();
+  }, 900);
+  setTimeout(function(){
+    if (!window.__sbBlobReady) startOriginFilm();
+  }, 8000);
   function arm(event){
     if (event.type === 'pointerdown' && event.button) return;
     if (event.target && event.target.closest && event.target.closest('#sbSkip')) return;
+    if (!window.__sbBlobReady && !window.__sbFilmFailed) return;
     window.__sbWantOpen = true;
     var video = document.getElementById('sbVideo');
     if (video && window.__sbBlobReady && window.__sbBlobUrl && !window.__sbPlayArmed) {

@@ -54,6 +54,10 @@ const portraits = {
   신부: invitation.bridePortrait || '/storybook/bride-portrait.jpg',
 }
 const coverFailed = ref(false)
+const holdHeavyMedia = ref(typeof document !== 'undefined' && document.documentElement.classList.contains('sb-locked'))
+function releaseHeavyMedia() {
+  holdHeavyMedia.value = false
+}
 const directions = computed(() => [
   { label: '지하철', icon: '🚇', text: venue.value.subway },
   { label: '버스', icon: '🚌', text: venue.value.bus },
@@ -100,6 +104,7 @@ const navItems = computed(() => [
   { id: 'guestbook', label: '방명록', show: Boolean(props.invitationId || offlineSample || props.preview) },
 ].filter(item => item.show))
 onMounted(() => {
+  if (holdHeavyMedia.value) window.addEventListener('sb-opening-done', releaseHeavyMedia)
   if (!props.preview) document.title = title + ' | 무비데이'
   clock = setInterval(() => { now.value = new Date() }, 1000)
   const motionOk = window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches && 'IntersectionObserver' in window
@@ -118,6 +123,7 @@ onMounted(() => {
   document.querySelectorAll('.page section[id]').forEach(section => sectionSpy.observe(section))
 })
 onUnmounted(() => {
+  window.removeEventListener('sb-opening-done', releaseHeavyMedia)
   revealer?.disconnect()
   sectionSpy?.disconnect()
   clearInterval(clock)
@@ -224,7 +230,7 @@ function navigateSection(event) {
 
   <main class="page" :data-design="design">
     <section id="cover" class="cover" aria-labelledby="names">
-      <img class="storybook-cover" :src="coverFailed ? weddingArtwork : coverImage" :alt="title + ' 표지'" width="1122" height="1402" fetchpriority="high" @error.once="coverFailed = true">
+      <img class="storybook-cover" :src="holdHeavyMedia ? null : (coverFailed ? weddingArtwork : coverImage)" :alt="title + ' 표지'" width="1122" height="1402" fetchpriority="high" @error.once="coverFailed = true">
       <div class="cover-text">
         <p class="eyebrow">THE WEDDING OF</p>
         <h1 id="names">{{ couple.groom }} <span>&amp;</span> {{ couple.bride }}</h1>
@@ -242,15 +248,15 @@ function navigateSection(event) {
     </section>
 
     <section id="film" class="section film" aria-labelledby="video-title">
-      <img class="rings-sticker" src="/img/rings-3d.png" alt="" width="900" height="316" loading="lazy">
+      <img class="rings-sticker" :src="holdHeavyMedia ? null : '/img/rings-3d.png'" alt="" width="900" height="316" loading="lazy">
       <p class="eyebrow">WEDDING FILM</p>
       <h2 id="video-title">영상으로 전하는 초대</h2>
       <div v-if="video.src && !videoFailed" class="video-frame">
-        <video ref="videoPlayer" :src="video.src" :poster="video.poster || undefined"
-          controls playsinline preload="metadata" @playing="videoStarted = true" @error="videoFailed = true">
+        <video ref="videoPlayer" :src="holdHeavyMedia ? null : video.src" :poster="holdHeavyMedia ? null : (video.poster || undefined)"
+          controls playsinline preload="none" @playing="videoStarted = true" @error="videoFailed = true">
           브라우저에서 영상 재생을 지원하지 않습니다.
         </video>
-        <img v-if="!videoStarted" class="video-poster" :src="video.poster || coverImage" alt="" loading="lazy">
+        <img v-if="!videoStarted" class="video-poster" :src="holdHeavyMedia ? null : (video.poster || coverImage)" alt="" loading="lazy">
         <button v-if="!videoStarted" type="button" class="video-play" @click="playInvitation">
           <span>초대 영상 보기</span>
         </button>
@@ -260,7 +266,7 @@ function navigateSection(event) {
 
     <section id="schedule" class="section" aria-labelledby="schedule-title">
       <div class="calendar-card">
-      <img class="calendar-decoration" src="/storybook/calendar-garland.png" alt="" loading="lazy">
+      <img class="calendar-decoration" :src="holdHeavyMedia ? null : '/storybook/calendar-garland.png'" alt="" loading="lazy">
       <p class="eyebrow">SAVE THE DATE</p>
       <h2 id="schedule-title">예식 안내</h2>
       <p>{{ dateLabel }}<br>{{ venue.name }} · {{ venue.hall }}</p>
@@ -283,12 +289,12 @@ function navigateSection(event) {
     </section>
 
     <section v-if="photos.length" id="gallery" class="section" aria-labelledby="gallery-title">
-      <img class="storybook-sticker" src="/storybook/camera.png" alt="" loading="lazy">
+      <img class="storybook-sticker" :src="holdHeavyMedia ? null : '/storybook/camera.png'" alt="" loading="lazy">
       <p class="eyebrow">GALLERY</p>
       <h2 id="gallery-title">우리의 순간</h2>
       <div id="gallery-photos" class="gallery">
         <button v-for="(photo, index) in visiblePhotos" :key="photo.src" type="button" @click="showPhoto(index)" :aria-label="photo.alt + ' 크게 보기'">
-          <img :src="photo.src" :alt="photo.alt" loading="lazy"
+          <img :src="holdHeavyMedia ? null : photo.src" :alt="photo.alt" loading="lazy"
             :style="photo.position && { objectPosition: `${photo.position[0]}% ${photo.position[1]}%` }">
         </button>
       </div>
@@ -304,7 +310,7 @@ function navigateSection(event) {
       <h2 id="location-title">오시는 길</h2>
       <p><strong>{{ venue.name }} · {{ venue.hall }}</strong><br>{{ venue.address }}</p>
       <a class="venue-map" :href="'https://map.naver.com/p/search/' + mapQuery" target="_blank" rel="noopener noreferrer">
-        <span class="couple-pin" aria-hidden="true"><img :src="mapPinImage" alt="" loading="lazy"></span>
+        <span class="couple-pin" aria-hidden="true"><img :src="holdHeavyMedia ? null : mapPinImage" alt="" loading="lazy"></span>
         <span>네이버 지도에서 위치 보기</span>
       </a>
       <div class="actions">
@@ -321,7 +327,7 @@ function navigateSection(event) {
     </section>
 
     <section v-if="notices.length" class="section notice" aria-labelledby="notice-title">
-      <img class="storybook-sticker" src="/storybook/envelope.png" alt="" loading="lazy">
+      <img class="storybook-sticker" :src="holdHeavyMedia ? null : '/storybook/envelope.png'" alt="" loading="lazy">
       <h2 id="notice-title">안내 사항</h2>
       <div class="actions notice-buttons">
         <button v-for="(item, index) in notices" :key="item.label" class="button" type="button"
@@ -337,7 +343,7 @@ function navigateSection(event) {
       <div class="accounts">
         <details v-for="side in ['신랑', '신부'].filter(label => accounts.some(account => account.side.startsWith(label)))" :key="side" class="account-side" :class="{ 'account-bride': side === '신부' }">
           <summary>
-            <img class="account-avatar" :src="portraits[side]" alt="" loading="lazy">
+            <img class="account-avatar" :src="holdHeavyMedia ? null : portraits[side]" alt="" loading="lazy">
             <span>{{ side }} 측 계좌번호</span>
             <span class="account-chevron" aria-hidden="true"></span>
           </summary>
@@ -360,7 +366,7 @@ function navigateSection(event) {
 
     <footer class="share">
       <div class="closing-scene">
-        <img :src="endingImage" :alt="couple.groom + ' · ' + couple.bride + '의 엔딩 이미지'" width="896" height="1120" loading="lazy">
+        <img :src="holdHeavyMedia ? null : endingImage" :alt="couple.groom + ' · ' + couple.bride + '의 엔딩 이미지'" width="896" height="1120" loading="lazy">
         <div class="closing-caption">
           <p>함께 축하해 주셔서 감사합니다.</p>
           <p class="closing-names">{{ couple.groom }} · {{ couple.bride }}</p>

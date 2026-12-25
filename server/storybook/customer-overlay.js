@@ -113,9 +113,16 @@
     fadeWatch = requestAnimationFrame(tickFade);
   }
 
+  function releaseInvitationMedia(){
+    if (window.__sbMediaReleased) return;
+    window.__sbMediaReleased = true;
+    window.dispatchEvent(new Event('sb-opening-done'));
+  }
+
   function fadeOut(skipMotion){
     if (finished) return;
     if (fading && !skipMotion) return;
+    releaseInvitationMedia();
     fading = true;
     instant = !!skipMotion;
     stopWatch();
@@ -191,7 +198,20 @@
 
   function hideWait(){
     root.classList.remove('sb-waiting');
-    if (wait) wait.hidden = true;
+    if (wait && (filmReady || window.__sbFilmFailed)) wait.hidden = true;
+  }
+
+  function markFilmReady(){
+    filmReady = true;
+    document.documentElement.classList.add('sb-film-ready');
+    if (!opened) hideWait();
+  }
+
+  function usePosterFallback(){
+    var poster = document.getElementById('sbPoster');
+    var local = window.__sbPosterUrl || '/storybook/opening-book.webp';
+    if (poster && poster.getAttribute('src') !== local) poster.src = local;
+    if (video.getAttribute('poster') !== local) video.setAttribute('poster', local);
   }
 
   function armPlayback(){
@@ -233,7 +253,7 @@
     if (finished || attaching) return;
     if (window.__sbBlobReady && window.__sbBlobUrl) {
       attaching = true;
-      filmReady = true;
+      markFilmReady();
       if (video.getAttribute('src') !== window.__sbBlobUrl) video.src = window.__sbBlobUrl;
       attaching = false;
       if (opened || window.__sbWantOpen) startOpenedPlayback();
@@ -242,7 +262,7 @@
     }
     if (window.__sbFilmFailed) {
       attaching = true;
-      filmReady = true;
+      markFilmReady();
       if (!video.getAttribute('src')) video.src = window.__sbFilmUrl || '';
       attaching = false;
       if (opened || window.__sbWantOpen) startOpenedPlayback();
@@ -360,6 +380,10 @@
 
   function open(){
     if (finished || fading) return;
+    if (!filmReady && !window.__sbBlobReady && !window.__sbFilmFailed) {
+      showWait();
+      return;
+    }
     if (opened && (!video.paused || reduce.matches || !filmReady)) return;
     opened = true;
     priming = false;
@@ -380,6 +404,9 @@
   armPlayback();
   window.__sbAttachFilm = attachFilm;
   window.__sbBeginOpen = open;
+  var poster = document.getElementById('sbPoster');
+  if (poster) poster.addEventListener('error', usePosterFallback);
+  if (!window.__sbBlobReady && !window.__sbFilmFailed) showWait();
   attachFilm();
   stage.addEventListener('pointerdown', function(event){
     if (event.button) return;
