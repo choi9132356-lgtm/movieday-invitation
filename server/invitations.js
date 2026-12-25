@@ -339,7 +339,7 @@ export function invitationRoutes({ directory, password, renderInvitationPage, dr
       const item = storedMedia.describe(id)
       const publicData = item && JSON.parse(record.get(item.owner)?.published ?? null)
       if (!item || (!privateMedia && !mediaIds(publicData).includes(id))) return json(res, 404, null)
-      const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }
+      const headers = { 'Cache-Control': privateMedia ? 'no-store' : 'public, max-age=604800', 'X-Content-Type-Options': 'nosniff' }
       if (req.method === 'HEAD' || item.sourceKind !== 'drive') {
         return sendRange(req, res, item.type, item.size, headers, (start, end) => res.end(item.read(start + 1, end - start + 1)))
       }

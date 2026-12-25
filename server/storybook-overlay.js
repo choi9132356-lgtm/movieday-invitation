@@ -37,6 +37,7 @@ const arm = `<script id="sb-storybook-arm">
     window.__sbBlobUrl = URL.createObjectURL(blob);
     window.__sbBlobReady = true;
     document.documentElement.classList.add('sb-film-ready');
+    if (window.__sbAllowMainMedia) window.__sbAllowMainMedia();
     if (window.__sbAttachFilm) window.__sbAttachFilm();
     return true;
   }
@@ -71,6 +72,13 @@ const arm = `<script id="sb-storybook-arm">
       if (window.__sbAttachFilm) window.__sbAttachFilm();
     });
   }
+  window.__sbAllowMainMedia = function(){
+    if (window.__sbMainMedia) return;
+    window.__sbMainMedia = true;
+    document.documentElement.classList.add('sb-main-media');
+    window.dispatchEvent(new Event('sb-main-media'));
+  };
+  setTimeout(window.__sbAllowMainMedia, 2500);
   window.__sbFilmFetch = fetchFilm(window.__sbFilmCdn, 'omit').catch(function(){
     startOriginFilm();
   });

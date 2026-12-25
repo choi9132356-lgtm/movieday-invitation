@@ -17,7 +17,7 @@ html.sb-film-ready #sbStorybook:not(.sb-waiting) .wait{display:none}
 #sbStorybook.sb-fading .stage{background:#f4e4c8}
 #sbStorybook.sb-fading .prompt,#sbStorybook.sb-fading .skip{opacity:0}
 html.sb-locked,html.sb-locked body{overflow:hidden!important;background:#6d5b86}
-html.sb-locked .greeting-card,html.sb-locked .guestbook-heart{background-image:none!important}
+html.sb-locked:not(.sb-main-media) .greeting-card,html.sb-locked:not(.sb-main-media) .guestbook-heart{background-image:none!important}
 html.sb-reveal,html.sb-reveal body{background:#f4e4c8}
 html.sb-locked #app{transform-origin:50% 50vh}
 @media (min-width:32rem){

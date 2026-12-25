@@ -38,7 +38,30 @@ if (returnToken && /^[a-f0-9]{32}$/.test(returnToken)) {
   const design = new URLSearchParams(location.search).get('design')
   fetch('/api/sample-invitation').then(async response => {
     if (!response.ok) return undefined
-    return { ...invitationFromDraft(await response.json(), file => '/api/media/' + file.id), isSample: true }
+    const details = invitationFromDraft(await response.json(), file => '/api/media/' + file.id)
+    const preview = 'https://cdn.jsdelivr.net/gh/choi9132356-lgtm/movieday-invitation@feat/mobile-invitation-mvp/public/wedding-preview/'
+    const photos = Array.from({ length: 13 }, (_, index) => {
+      const name = 'photo-' + String(index + 1).padStart(2, '0') + '.jpg'
+      return {
+        src: preview + name + '?v=2',
+        fallback: '/wedding-preview/' + name + '?v=2',
+        alt: '웨딩 사진 ' + (index + 1),
+        position: details.photos[index]?.position,
+      }
+    })
+    return {
+      ...details,
+      photos,
+      cover: photos[0].src,
+      coverFallback: photos[0].fallback,
+      video: {
+        src: preview + 'invitation.mp4?v=2',
+        fallback: '/wedding-preview/invitation.mp4?v=2',
+        poster: photos[0].src,
+        posterFallback: photos[0].fallback,
+      },
+      isSample: true,
+    }
   }).catch(() => undefined).then(details => createApp(App, { details, invitationId: 'home', design }).mount('#app'))
 } else if (location.protocol === 'file:') {
   createApp(App, { preview: true }).mount('#app')
