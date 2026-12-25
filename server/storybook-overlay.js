@@ -9,10 +9,10 @@ const script = readFileSync(resolve(directory, 'storybook/customer-overlay.js'),
 
 export const openingPoster = '/storybook/opening-book.webp'
 export const openingVideo = '/storybook/opening.mp4?v=2'
-export const universalOpeningVideo = '/storybook/opening-universal.mp4?v=6'
-export const openingFilmBytes = 615006
+export const universalOpeningVideo = '/storybook/opening-universal.mp4?v=7'
+export const openingFilmBytes = 2691813
 export const openingPosterBytes = 243620
-export const openingFilmCdn = 'https://cdn.jsdelivr.net/gh/choi9132356-lgtm/movieday-invitation@feat/mobile-invitation-mvp/public/storybook/opening-universal.mp4?v=6'
+export const openingFilmCdn = 'https://cdn.jsdelivr.net/gh/choi9132356-lgtm/movieday-invitation@feat/mobile-invitation-mvp/public/storybook/opening-universal.mp4?v=7'
 export const openingPosterCdn = 'https://cdn.jsdelivr.net/gh/choi9132356-lgtm/movieday-invitation@feat/mobile-invitation-mvp/public/storybook/opening-book.webp'
 
 const preload = '<link rel="preload" href="' + openingPosterCdn + '" as="image" type="image/webp" crossorigin>'
