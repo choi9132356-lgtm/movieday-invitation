@@ -9,26 +9,45 @@ const script = readFileSync(resolve(directory, 'storybook/customer-overlay.js'),
 
 export const openingPoster = '/storybook/opening-book.webp'
 export const openingVideo = '/storybook/opening.mp4?v=2'
-export const universalOpeningVideo = '/storybook/opening-universal.mp4?v=4'
+export const universalOpeningVideo = '/storybook/opening-universal.mp4?v=5'
 
 const preload = '<link rel="preload" href="' + openingPoster + '" as="image" type="image/webp">'
-  + '\n    <link rel="preload" href="' + universalOpeningVideo + '" as="video" type="video/mp4">'
+  + '\n    <link rel="preload" href="' + universalOpeningVideo + '" as="fetch" crossorigin>'
 
-// Runs before the book markup. A tap during the long HTML parse is remembered
-// and starts the opening as soon as the animation script is ready.
+// Runs before the book markup. Fetch the whole opening immediately, and remember
+// a tap during HTML parse so playback can start once the blob is ready.
 const arm = `<script id="sb-storybook-arm">
 (function(){
   document.documentElement.classList.add('sb-locked');
   document.documentElement.classList.remove('mv-splash');
   window.__sbWantOpen = false;
   window.__sbPlayArmed = false;
+  window.__sbBlobReady = false;
+  window.__sbBlobUrl = '';
+  window.__sbFilmUrl = '${universalOpeningVideo}';
+  window.__sbFilmFetch = fetch(window.__sbFilmUrl, { cache: 'force-cache', credentials: 'same-origin' })
+    .then(function(res){
+      if (!res.ok) throw new Error('film');
+      return res.blob();
+    })
+    .then(function(blob){
+      window.__sbBlobUrl = URL.createObjectURL(blob);
+      window.__sbBlobReady = true;
+      if (window.__sbAttachFilm) window.__sbAttachFilm();
+      return window.__sbBlobUrl;
+    })
+    .catch(function(){
+      window.__sbFilmFailed = true;
+      if (window.__sbAttachFilm) window.__sbAttachFilm();
+    });
   function arm(event){
     if (event.type === 'pointerdown' && event.button) return;
     if (event.target && event.target.closest && event.target.closest('#sbSkip')) return;
     window.__sbWantOpen = true;
     var video = document.getElementById('sbVideo');
-    if (video && !window.__sbPlayArmed) {
+    if (video && window.__sbBlobReady && window.__sbBlobUrl && !window.__sbPlayArmed) {
       window.__sbPlayArmed = true;
+      if (video.getAttribute('src') !== window.__sbBlobUrl) video.src = window.__sbBlobUrl;
       video.muted = false;
       video.defaultMuted = false;
       video.volume = 1;
