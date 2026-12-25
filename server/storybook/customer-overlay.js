@@ -4,9 +4,10 @@
   var video = document.getElementById('sbVideo');
   var prompt = document.getElementById('prompt');
   var skip = document.getElementById('sbSkip');
+  var wait = document.getElementById('sbWait');
   var reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
   var opened = false, finished = false, fading = false, revealed = false, instant = false;
-  var primed = false, priming = false;
+  var primed = false, priming = false, filmReady = false, attaching = false;
   var FADE_AT = 5.60;
   var FADE_MS = 1100;
   var STALL_MS = 2500;
@@ -83,6 +84,7 @@
     fading = false;
     stopWatch();
     stopStall();
+    hideWait();
     if (window.__sbDisarm) window.__sbDisarm();
     try {
       video.pause();
@@ -118,6 +120,7 @@
     instant = !!skipMotion;
     stopWatch();
     stopStall();
+    hideWait();
     prompt.style.opacity = '0';
     if (skip) skip.style.opacity = '0';
     document.documentElement.classList.add('sb-reveal');
@@ -181,6 +184,16 @@
     fadeWatch = requestAnimationFrame(watchPlayback);
   }
 
+  function showWait(){
+    root.classList.add('sb-waiting');
+    if (wait) wait.hidden = false;
+  }
+
+  function hideWait(){
+    root.classList.remove('sb-waiting');
+    if (wait) wait.hidden = true;
+  }
+
   function armPlayback(){
     video.playsInline = true;
     video.playbackRate = 1;
@@ -211,12 +224,30 @@
     video.setAttribute('muted', '');
   }
 
-  function warmMedia(){
-    var src = video.getAttribute('src') || video.currentSrc || video.src;
-    if (!src) return;
-    try {
-      fetch(src, { cache: 'force-cache', credentials: 'same-origin' }).catch(function(){});
-    } catch (e) {}
+  function filmAttached(){
+    var src = video.getAttribute('src') || '';
+    return filmReady && src.indexOf('blob:') === 0;
+  }
+
+  function attachFilm(){
+    if (finished || attaching) return;
+    if (window.__sbBlobReady && window.__sbBlobUrl) {
+      attaching = true;
+      filmReady = true;
+      if (video.getAttribute('src') !== window.__sbBlobUrl) video.src = window.__sbBlobUrl;
+      attaching = false;
+      if (opened || window.__sbWantOpen) startOpenedPlayback();
+      else primePlayback();
+      return;
+    }
+    if (window.__sbFilmFailed) {
+      attaching = true;
+      filmReady = true;
+      if (!video.getAttribute('src')) video.src = window.__sbFilmUrl || '';
+      attaching = false;
+      if (opened || window.__sbWantOpen) startOpenedPlayback();
+      else primePlayback();
+    }
   }
 
   function finishPrime(){
@@ -228,6 +259,7 @@
   }
 
   function primePlayback(){
+    if (!filmAttached() && !(window.__sbFilmFailed && video.getAttribute('src'))) return;
     if (opened || primed || priming || finished || fading || reduce.matches) return;
     if (window.__sbWantOpen) return;
     if (video.readyState < 2) return;
@@ -277,6 +309,7 @@
   }
 
   function onPlayStarted(){
+    hideWait();
     revealPaintedFrame();
     if (playbackAdvancing()) showVideo();
     startWatch();
@@ -315,9 +348,19 @@
     }
   }
 
+  function startOpenedPlayback(){
+    if (finished || fading || !opened) return;
+    if (!filmReady) {
+      showWait();
+      return;
+    }
+    hideWait();
+    playVideo();
+  }
+
   function open(){
     if (finished || fading) return;
-    if (opened && (!video.paused || reduce.matches)) return;
+    if (opened && (!video.paused || reduce.matches || !filmReady)) return;
     opened = true;
     priming = false;
     root.classList.add('sb-opening');
@@ -325,13 +368,19 @@
     stage.style.cursor = 'default';
     markAdvance();
     if (reduce.matches) { fadeOut(true); return; }
+    if (!filmReady) {
+      showWait();
+      attachFilm();
+      return;
+    }
     playVideo();
   }
 
   lock();
   armPlayback();
-  warmMedia();
+  window.__sbAttachFilm = attachFilm;
   window.__sbBeginOpen = open;
+  attachFilm();
   stage.addEventListener('pointerdown', function(event){
     if (event.button) return;
     if (skip && skip.contains(event.target)) return;
@@ -369,9 +418,11 @@
     startStall();
   });
   video.addEventListener('ended', function(){ fadeOut(false); });
-  video.addEventListener('error', function(){ fadeOut(true); });
-  if (video.error) fadeOut(true);
+  video.addEventListener('error', function(){
+    if (!filmReady) return;
+    fadeOut(true);
+  });
   if (reduce.matches) fadeOut(true);
   else if (window.__sbWantOpen) open();
-  else primePlayback();
+  else if (filmReady) primePlayback();
 })();
