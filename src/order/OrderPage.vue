@@ -324,7 +324,7 @@ async function sendOrder() {
 
         <fieldset :disabled="sending || closed" aria-labelledby="design-section">
           <details class="order-section" open @toggle="updateSections">
-            <summary id="design-section" class="order-section-title">모바일 청첩장 상품 선택</summary>
+            <summary id="design-section" class="order-section-title">청첩장 색상 선택</summary>
             <div class="order-designs">
               <div v-for="design in invitationDesigns" :key="design.id" class="order-design" :style="{ '--design-color': design.color }">
                 <label>
@@ -339,7 +339,7 @@ async function sendOrder() {
         </fieldset>
 
         <section v-if="info?.cardMode === 'TEST'" class="order-result">
-          <strong>신용카드 결제 · {{ invitationDesign(form.design).name }} · {{ priceLabel }}</strong>
+          <strong>신용카드 결제 · {{ invitationDesign(form.design).name }}</strong>
           <CardPayment :design="invitationDesign(form.design).id" :price="priceLabel" />
         </section>
         <p v-if="info?.cardMode === 'LIVE'" class="order-note">신용카드 또는 계좌이체로 결제할 수 있습니다.</p>
@@ -486,7 +486,7 @@ async function sendOrder() {
         <dl>
           <dt>신랑</dt><dd>{{ form.profiles.groom.name }}</dd>
           <dt>신부</dt><dd>{{ form.profiles.bride.name }}</dd>
-          <dt>청첩장 디자인</dt><dd>{{ invitationDesign(form.design).name }}</dd>
+          <dt>청첩장 색상</dt><dd>{{ invitationDesign(form.design).name }}</dd>
           <dt>결제</dt><dd>{{ priceLabel }} · {{ form.paymentMethod === 'card' ? '신용카드' : '계좌이체' }}</dd>
           <dt>예식 일시</dt><dd>{{ reviewWhen }}</dd>
           <dt>예식장</dt><dd>{{ form.venue }}</dd>

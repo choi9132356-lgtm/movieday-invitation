@@ -558,7 +558,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     const form = await formFrom(req, orderBodyBytes)
     const input = JSON.parse(String(form.get('details') || ''))
     const design = input.design ?? defaultInvitationDesign
-    if (!isInvitationDesign(design)) throw new OrderError(400, '청첩장 디자인을 확인해 주세요.')
+    if (!isInvitationDesign(design)) throw new OrderError(400, '청첩장 색상을 확인해 주세요.')
     const theme = input.theme === undefined || input.theme === null || input.theme === '' ? 'storybook' : input.theme
     if (theme !== 'storybook' && theme !== 'theater') throw new OrderError(400, '청첩장 테마를 확인해 주세요.')
     const payload = { design, theme }
@@ -1566,7 +1566,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     if (!config || (token || hook ? 'LIVE' : 'TEST') !== config.type) throw new OrderError(503, '결제 채널을 사용할 수 없습니다.')
     const input = await readJson(req)
     if (config.type === 'TEST') {
-      if (action !== 'start' || !isInvitationDesign(input?.design)) throw new OrderError(400, '청첩장 상품을 선택해 주세요.')
+      if (action !== 'start' || !isInvitationDesign(input?.design)) throw new OrderError(400, '청첩장 색상을 선택해 주세요.')
       const theme = input?.theme === 'theater' ? 'theater' : 'storybook'
       return json(res, 200, checkout(config, 'mdt' + randomBytes(16).toString('hex'), orderPriceKrw(theme), input.design))
     }
