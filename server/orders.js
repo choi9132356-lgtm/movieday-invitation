@@ -439,7 +439,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
       })),
       profiles: JSON.parse(order.payload).profiles || null,
       theme: orderTheme(order),
-      themeLabel: orderTheme(order) === 'theater' ? '극장 청첩장' : '동화책 청첩장',
+      themeLabel: orderTheme(order) === 'theater' ? '극장 청첩장' : '저택 청첩장',
       webhookLog: webhookRows.all(order.id).map(row => {
         let detail = {}
         try { detail = JSON.parse(row.detail || '{}') } catch { detail = {} }
@@ -561,7 +561,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     if (!isInvitationDesign(design)) throw new OrderError(400, '청첩장 색상을 확인해 주세요.')
     const theme = input.theme === undefined || input.theme === null || input.theme === '' ? 'storybook' : input.theme
     if (theme !== 'storybook' && theme !== 'theater') throw new OrderError(400, '청첩장 테마를 확인해 주세요.')
-    const payload = { design, theme }
+    const payload = { design, theme, opening: 'tap' }
     if (input.paymentMethod === 'card') {
       if (paymentConfig()?.type !== 'LIVE') throw new OrderError(409, '현재 신용카드 주문을 받을 수 없습니다.')
       payload.cardId = 'mdi' + randomBytes(16).toString('hex')
@@ -1069,6 +1069,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
       id: invitationId,
       design: payload.design ?? defaultInvitationDesign,
       theme: payload.theme === 'theater' ? 'theater' : 'storybook',
+      opening: 'tap',
       updatedAt: now,
       groom: payload.groom,
       bride: payload.bride,
@@ -1485,6 +1486,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
       id: invitationId,
       design: payload.design ?? defaultInvitationDesign,
       theme: payload.theme === 'theater' ? 'theater' : 'storybook',
+      opening: 'tap',
       updatedAt: now,
       groom: payload.groom,
       bride: payload.bride,
@@ -1502,6 +1504,11 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
       profiles: payload.profiles,
       photos: [],
       photoPositions: [],
+    }
+    if (alive) {
+      const previousPublished = JSON.parse(invitationRow.get(invitationId)?.published || 'null')
+      if (previousPublished?.opening === 'tap' || previousPublished?.opening === 'book') draft.opening = previousPublished.opening
+      else delete draft.opening
     }
     const staged = await stageVideos([
       ...gallery, cover, video, poster, groomCard, brideCard,

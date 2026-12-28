@@ -280,7 +280,7 @@ test('sample opening assets exist and support byte-range playback', async t => {
   assert.equal((await universalResponse.arrayBuffer()).byteLength, universalInfo.size)
 })
 
-test('the production server injects the sample opening and serves ranged media', async t => {
+test('the production server leaves the sample without a book opening and serves ranged media', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'sb-sample-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   await mkdir(join(directory, 'dist/storybook'), { recursive: true })
@@ -312,18 +312,8 @@ test('the production server injects the sample opening and serves ranged media',
   }
   assert.ok(sample?.ok, 'sample server did not start')
   const html = await sample.text()
-  assertUniversalStorybook(html, 'sample invitation')
-  assert.match(html, /id="sbStorybook"/)
-  assert.match(html, /\/storybook\/opening-universal\.mp4\?v=7/)
-  assert.match(html, /createObjectURL/)
-  assert.match(html, /cdn\.jsdelivr\.net/)
-  assert.match(html, /__sbFilmBytes = 2691813/)
-  assert.match(html, /책을 눌러 펼쳐주세요/)
-  assert.match(html, /class="frame"/)
-  assert.match(html, /min-width:32rem/)
-  assert.equal(html.includes('id="sbPageCard"'), false)
-  assert.equal(html.includes(openingVideo), false)
-  assert.equal(html.includes('/storybook/opening.mp4?v=2'), false)
+  assertNoStorybook(html, 'sample invitation')
+  assert.equal(html.includes('책을 눌러 펼쳐주세요'), false)
 
   const home = await fetch(base + '/', { redirect: 'manual' })
   const homeHtml = await home.text()

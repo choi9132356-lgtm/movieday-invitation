@@ -1,6 +1,6 @@
 # 극장 청첩장
 
-동화책 청첩장과 같은 주문·관리자 API를 씁니다. 인증은 HTTP Basic, 사용자 이름 `admin`, 비밀번호는 `ADMIN_PASSWORD`입니다.
+저택 청첩장과 같은 주문·관리자 API를 씁니다. 화면 이름은 저택이고, 내부 값 `storybook`은 그대로입니다. 인증은 HTTP Basic, 사용자 이름 `admin`, 비밀번호는 `ADMIN_PASSWORD`입니다.
 
 ## 주문
 
@@ -14,7 +14,7 @@
 {"theme":"theater","event":"theater_production_requested","orderId":"<uuid>","from":"awaiting_payment","to":"producing","changedAt":1710000000000,"source":"admin"}
 ```
 
-`source`는 `admin`, `api`, `portone` 중 하나입니다. 다른 웹훅에도 `theme`이 붙습니다. 동화책 입금확인 이벤트 `payment_confirmed`는 그대로입니다.
+`source`는 `admin`, `api`, `portone` 중 하나입니다. 다른 웹훅에도 `theme`이 붙습니다. 저택 입금확인 이벤트 `payment_confirmed`는 그대로입니다.
 
 ## 제작 파일
 
@@ -35,11 +35,11 @@ curl -u "admin:$ADMIN_PASSWORD" -X POST \
 
 관리자 초안 저장 `PUT /api/admin/drafts/:id`의 `details.theme`도 `storybook` 또는 `theater`로 저장됩니다. 요청에 `theme`이 없거나 다른 값이면 기존 초안의 테마를 유지합니다. 공개된 청첩장 JSON의 `theme`이 `theater`여야 `/w/...`가 극장 화면으로 열립니다.
 
-`cover`가 극장 무대 대표 이미지입니다. `main`도 표지로 인정합니다. 공개된 청첩장 JSON의 `theme`이 `theater`이면 `/w/...`는 동화책 오프닝 없이 `▶ 상영 시작`을 보여 주고, 탭하면 본 영상을 소리와 함께 재생합니다.
+`cover`가 극장 무대 대표 이미지입니다. `main`도 표지로 인정합니다. 공개된 청첩장 JSON의 `theme`이 `theater`이거나 `opening`이 `tap`이면 `/w/...`는 책 오프닝 없이 `▶ 상영 시작`을 보여 주고, 탭하면 본 영상을 소리와 함께 재생합니다.
 
 ## 극장 샘플
 
-지정 전에는 `/api/sample-invitation?theme=theater`가 김민수·이지혜, 2026-12-23 11:30, 메이 가든 웨딩홀 · 3층 그랜드볼룸 플레이스홀더를 돌려줍니다. `/api/sample-invitation` 기본 응답은 기존 동화책 샘플 그대로입니다.
+지정 전에는 `/api/sample-invitation?theme=theater`가 김민수·이지혜, 2026-12-23 11:30, 메이 가든 웨딩홀 · 3층 그랜드볼룸 플레이스홀더를 돌려줍니다. `/api/sample-invitation` 기본 응답은 기존 저택 샘플 그대로입니다.
 
 공개된 청첩장을 극장 샘플로 지정합니다.
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { mkdtemp, rm } from 'node:fs/promises'
+import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -201,4 +202,54 @@ test('admin draft save keeps a theater theme and ignores other theme values', as
   assert.equal((await (await fetch(base + '/api/invitations/' + id)).json()).theme, 'theater')
   assert.equal((await save({ theme: 'storybook' }, true)).theme, 'storybook')
   assert.equal((await (await fetch(base + '/api/invitations/' + id)).json()).theme, 'storybook')
+  assert.equal((await save({ theme: 'storybook' }, true)).opening, 'tap')
+})
+
+test('legacy invitations keep a missing opening flag and new drafts start without the book opening', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'movieday-opening-flag-'))
+  const route = invitationRoutes({ directory, password: 'test-pass' })
+  const server = createServer((req, res) => {
+    route(req, res, () => { res.writeHead(404); res.end() }).catch(() => { res.writeHead(500); res.end() })
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(async () => {
+    server.close()
+    route.close()
+    await rm(directory, { recursive: true, force: true })
+  })
+  const base = 'http://127.0.0.1:' + server.address().port
+  const auth = { authorization: 'Basic ' + Buffer.from('admin:test-pass').toString('base64') }
+  const legacyId = '11111111-1111-4111-8111-111111111111'
+  const legacy = {
+    id: legacyId, theme: 'storybook', groom: '김민수', bride: '이지혜', date: '2026-12-23', time: '11:30',
+    venue: '메이 가든 웨딩홀', hall: '3층', address: '서울', greeting: '', photos: [],
+  }
+  const db = new DatabaseSync(join(directory, 'invitations.sqlite'))
+  db.prepare('INSERT INTO invitations (id, draft, published, updated) VALUES (?, ?, ?, ?)').run(
+    legacyId, JSON.stringify(legacy), JSON.stringify(legacy), Date.now(),
+  )
+  db.close()
+
+  const form = new FormData()
+  form.set('details', JSON.stringify({
+    theme: 'storybook', groom: '김민수', bride: '이지혜', date: '2026-12-23', time: '11:30',
+    venue: '메이 가든 웨딩홀', hall: '3층', address: '서울', greeting: '', subway: '', bus: '', parking: '', meal: '', accounts: {},
+  }))
+  form.set('publish', 'true')
+  const kept = await fetch(base + '/api/admin/drafts/' + legacyId, { method: 'PUT', headers: auth, body: form })
+  assert.equal(kept.status, 200, await kept.clone().text())
+  assert.equal((await kept.json()).opening, undefined)
+  assert.equal((await (await fetch(base + '/api/invitations/' + legacyId)).json()).opening, undefined)
+
+  const freshId = '22222222-2222-4222-8222-222222222222'
+  const fresh = new FormData()
+  fresh.set('details', JSON.stringify({
+    theme: 'storybook', opening: 'tap', groom: '김민수', bride: '이지혜', date: '2026-12-23', time: '11:30',
+    venue: '메이 가든 웨딩홀', hall: '3층', address: '서울', greeting: '', subway: '', bus: '', parking: '', meal: '', accounts: {},
+  }))
+  fresh.set('publish', 'true')
+  const created = await fetch(base + '/api/admin/drafts/' + freshId, { method: 'PUT', headers: auth, body: fresh })
+  assert.equal(created.status, 200, await created.clone().text())
+  assert.equal((await created.json()).opening, 'tap')
+  assert.equal((await (await fetch(base + '/api/invitations/' + freshId)).json()).opening, 'tap')
 })

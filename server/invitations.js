@@ -157,7 +157,10 @@ export function invitationRoutes({ directory, password, renderInvitationPage, dr
     const design = input.design ?? previousDraft?.design
     const requestedTheme = input.theme === 'theater' || input.theme === 'storybook' ? input.theme : null
     const theme = requestedTheme || (previousDraft?.theme === 'theater' ? 'theater' : 'storybook')
+    const requestedOpening = input.opening === 'tap' || input.opening === 'book' ? input.opening : null
+    const opening = requestedOpening || (previousDraft ? previousDraft.opening : 'tap')
     const draft = { id, design: invitationDesign(design).id, theme, updatedAt: Date.now() }
+    if (opening === 'tap' || opening === 'book') draft.opening = opening
     for (const [field, limit] of Object.entries(fields)) {
       const value = ['subway', 'bus', 'parking', 'meal'].includes(field) ? input[field] ?? '' : input[field]
       if (typeof value !== 'string' || value.length > limit) {
@@ -192,6 +195,7 @@ export function invitationRoutes({ directory, password, renderInvitationPage, dr
 
     const photos = form.getAll('photos')
     if (photos.length > 20) return json(res, 400, { error: '사진은 최대 20장까지 등록할 수 있습니다.' })
+    const keepPhotos = !photos.length && !form.has('photos') && Array.isArray(previousDraft?.photos)
     if (input.photoPositions !== undefined) {
       const positions = input.photoPositions
       if (!Array.isArray(positions) || positions.length !== photos.length || positions.some(position =>
@@ -202,7 +206,10 @@ export function invitationRoutes({ directory, password, renderInvitationPage, dr
       draft.photoPositions = positions
     }
     try {
-      draft.photos = await Promise.all(photos.map(photo => readMedia(photo, 'image')))
+      draft.photos = keepPhotos ? previousDraft.photos : await Promise.all(photos.map(photo => readMedia(photo, 'image')))
+      if (keepPhotos && input.photoPositions === undefined) {
+        draft.photoPositions = previousDraft.photoPositions || previousDraft.photos.map(() => [50, 50])
+      }
     } catch (error) {
       if (!(error instanceof TypeError || error instanceof SyntaxError)) throw error
       return json(res, 400, { error: '웨딩 사진을 저장할 수 없습니다. JPEG, PNG, WebP, GIF 또는 AVIF 파일인지 확인하고 다시 첨부해 주세요.' })

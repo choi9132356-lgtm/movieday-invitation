@@ -259,7 +259,7 @@ async function sendOrder() {
       <header>
         <a href="/order">무비데이</a>
         <nav class="order-nav">
-          <a href="/sample">동화책 샘플</a>
+          <a href="/sample">저택 샘플</a>
           <a href="/sample?theme=theater">극장 샘플</a>
           <a href="/order/lookup">주문 찾기</a>
         </nav>
@@ -291,7 +291,7 @@ async function sendOrder() {
       </template>
       <form v-else ref="orderForm" novalidate @submit.prevent="submit">
         <h1>애니메이션 청첩장 신청</h1>
-        <p class="order-lead">얼굴 사진으로 캐릭터를 만들고, 모바일 청첩장 링크를 제작합니다. 동화책·극장 두 가지 테마 중 고르고, 색상은 세 가지 중에서 고를 수 있습니다. 회원가입 없이 주문할 수 있습니다.</p>
+        <p class="order-lead">얼굴 사진으로 캐릭터를 만들고, 모바일 청첩장 링크를 제작합니다. 저택·극장 두 가지 테마 중 고르고, 색상은 세 가지 중에서 고를 수 있습니다. 회원가입 없이 주문할 수 있습니다.</p>
         <ol class="order-steps" aria-label="진행 순서">
           <li class="current">내용 입력</li>
           <li>내용 확인</li>
