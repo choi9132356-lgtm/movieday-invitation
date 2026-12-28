@@ -139,7 +139,7 @@ async function choose() {
       <header>
         <a href="/order">무비데이</a>
         <nav class="order-nav">
-          <a href="/sample">동화책 샘플</a>
+          <a href="/sample">저택 샘플</a>
           <a href="/sample?theme=theater">극장 샘플</a>
           <a href="/order/lookup">주문 찾기</a>
         </nav>

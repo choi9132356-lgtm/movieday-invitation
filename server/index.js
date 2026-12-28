@@ -9,7 +9,7 @@ import { invitationHtml } from './invitation-html.js'
 import { logMailEnv } from './mail.js'
 import { logOrderSheetEnv } from './order-sheet.js'
 import { orderPreviewHtml } from './order-preview.js'
-import { customerStorybookHtml, sampleStorybookHtml } from './storybook-overlay.js'
+import { customerStorybookHtml } from './storybook-overlay.js'
 
 logMailEnv()
 logOrderSheetEnv()
@@ -26,7 +26,8 @@ const types = {
 async function renderInvitationPage(req, res, id, invitation) {
   const template = await readFile(resolve(root, 'index.html'), 'utf8')
   const page = invitationHtml(template, id, invitation)
-  const html = invitation && invitation.theme !== 'theater' ? customerStorybookHtml(page) : page
+  const legacyBookOpening = invitation && invitation.theme !== 'theater' && invitation.opening !== 'tap'
+  const html = legacyBookOpening ? customerStorybookHtml(page) : page
   res.writeHead(invitation ? 200 : 404, {
     'Content-Type': 'text/html; charset=utf-8',
     'Content-Length': Buffer.byteLength(html),
@@ -67,7 +68,7 @@ async function staticPage(req, res) {
   const theaterSample = samplePath === '/sample/theater' || (samplePath === '/sample' && new URL(req.url, 'http://localhost').searchParams.get('theme') === 'theater')
   if (samplePath === '/sample' || theaterSample) {
     const template = await readFile(resolve(root, 'index.html'), 'utf8')
-    const html = theaterSample ? template : sampleStorybookHtml(template)
+    const html = template
     const body = Buffer.from(html)
     res.writeHead(200, {
       'Content-Type': 'text/html; charset=utf-8',

@@ -41,8 +41,8 @@ test('the site root redirects to the order page and the sample stays at /sample'
     return added
   }
   assert.deepEqual(lockedWedding('/w/123e4567-e89b-12d3-a456-426614174000'), ['sb-locked'])
-  assert.deepEqual(classes('/sample'), ['sb-locked'])
-  assert.deepEqual(classes('/sample/'), ['sb-locked'])
+  assert.deepEqual(classes('/sample'), [])
+  assert.deepEqual(classes('/sample/'), [])
 })
 
 test('sample pages mount theme tabs and guest invitations do not', () => {
@@ -66,9 +66,9 @@ test('sample pages mount theme tabs and guest invitations do not', () => {
   }
   const storybook = mount('/sample', '')
   assert.equal(storybook.appended.length, 1)
-  assert.match(storybook.appended[0].innerHTML, /동화책/)
+  assert.match(storybook.appended[0].innerHTML, /저택/)
   assert.match(storybook.appended[0].innerHTML, /href="\/sample\?theme=theater"/)
-  assert.match(storybook.appended[0].innerHTML, /aria-current="page">동화책/)
+  assert.match(storybook.appended[0].innerHTML, /aria-current="page">저택/)
   const theater = mount('/sample', '?theme=theater')
   assert.match(theater.appended[0].innerHTML, /aria-current="page">극장/)
   assert.equal(theater.classes.includes('sample-theme-theater'), true)

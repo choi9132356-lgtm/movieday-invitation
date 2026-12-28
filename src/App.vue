@@ -55,7 +55,8 @@ const portraits = {
 }
 const coverFailed = ref(false)
 const theater = invitation.theme === 'theater'
-const theaterSample = theater && Boolean(invitation.isSample)
+const samplePlayback = Boolean(invitation.isSample)
+const tapOpening = !invitation.isSample && (theater || invitation.opening === 'tap')
 const showStarted = ref(false)
 const soundOn = ref(false)
 const holdHeavyMedia = ref(typeof document !== 'undefined' && document.documentElement.classList.contains('sb-locked') && !window.__sbMainMedia)
@@ -134,7 +135,7 @@ onMounted(() => {
     if (visible) activeSection.value = visible.target.id
   }, { rootMargin: '-40% 0px -45% 0px', threshold: [0.15, 0.4, 0.7] })
   document.querySelectorAll('.page section[id]').forEach(section => sectionSpy.observe(section))
-  if (theaterSample) playMutedSample()
+  if (samplePlayback) playMutedSample()
 })
 onUnmounted(() => {
   window.removeEventListener('sb-main-media', releaseHeavyMedia)
@@ -281,7 +282,7 @@ function navigateSection(event) {
 </script>
 
 <template>
-  <div v-if="theater && !theaterSample && !showStarted" class="theater-start">
+  <div v-if="tapOpening && !showStarted" class="theater-start">
     <div class="theater-start-frame">
       <img v-if="coverImage" :src="coverImage" alt="">
       <button type="button" @click="startShow">▶ 상영 시작</button>
@@ -321,11 +322,11 @@ function navigateSection(event) {
       <h2 id="video-title">영상으로 전하는 초대</h2>
       <div v-if="video.src && !videoFailed" class="video-frame">
         <video ref="videoPlayer" :src="holdHeavyMedia ? null : video.src" :poster="holdHeavyMedia ? null : (video.poster || undefined)"
-          :muted="theaterSample && !soundOn" :autoplay="theaterSample" controls playsinline preload="auto" @playing="videoStarted = true" @error="video.fallback && $event.currentTarget.src !== video.fallback ? ($event.currentTarget.src = video.fallback) : (videoFailed = true)">
+          :muted="samplePlayback && !soundOn" :autoplay="samplePlayback" controls playsinline preload="auto" @playing="videoStarted = true" @error="video.fallback && $event.currentTarget.src !== video.fallback ? ($event.currentTarget.src = video.fallback) : (videoFailed = true)">
           브라우저에서 영상 재생을 지원하지 않습니다.
         </video>
         <img v-if="!videoStarted" class="video-poster" :src="holdHeavyMedia ? null : (video.poster || coverImage)" alt="" fetchpriority="high" @error="mediaFallback($event, video.posterFallback || invitation.coverFallback)">
-        <button v-if="theaterSample && !soundOn" type="button" class="video-play video-sound" @click="enableSampleSound">
+        <button v-if="samplePlayback && !soundOn" type="button" class="video-play video-sound" @click="enableSampleSound">
           <span>🔊 소리 켜기</span>
         </button>
         <button v-else-if="!videoStarted" type="button" class="video-play" @click="playInvitation">
