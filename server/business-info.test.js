@@ -31,7 +31,7 @@ test('the receipt email states the 24 hour production time', () => {
   assert.ok(letter.text.includes(productionTimeNotice))
 })
 
-test('the card payment email confirms the order and next draft step', () => {
+test('the card payment email confirms the order and starts production', () => {
   const letter = paymentReceivedLetter({
     groom: '김민준', bride: '이서연', number: 'MD261221-ABCD',
     statusUrl: 'https://invite.example/order/s/abc', priceLabel: '10,000원',
@@ -41,7 +41,8 @@ test('the card payment email confirms the order and next draft step', () => {
   assert.match(letter.text, /김민준 · 이서연 님의 청첩장 주문이 접수되었습니다/)
   assert.match(letter.text, /주문번호 MD261221-ABCD/)
   assert.match(letter.text, /신용카드 결제가 확인되었습니다/)
-  assert.match(letter.text, /캐릭터 시안 2장/)
+  assert.match(letter.text, /저택 청첩장 제작을 시작합니다/)
+  assert.doesNotMatch(letter.text, /시안/)
   assert.match(letter.text, /https:\/\/invite\.example\/order\/s\/abc/)
   assert.ok(letter.text.includes(productionTimeNotice))
   assert.match(letter.text, /무비데이스튜디오$/)

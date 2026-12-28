@@ -394,23 +394,12 @@ test('order sheet rows, updates, and a non-blocking order create', async t => {
   assert.equal(live.rows()[1][15], '입금 확인')
   assert.match(live.rows()[1][12], /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
 
-  for (let index = 0; index < 2; index += 1) {
-    const draft = new FormData()
-    draft.set('file', new File([jpeg], 'draft-' + index + '.jpg', { type: 'image/jpeg' }))
-    const uploaded = await fetch(base + '/api/admin/orders/' + order.id + '/character-drafts', { method: 'POST', headers: auth, body: draft })
-    assert.equal(uploaded.status, 200)
-  }
-  await flushOrderSheetForTests()
-  assert.equal(live.rows()[1][11], '시안선택대기')
-  const detail = await (await fetch(base + '/api/admin/orders/' + order.id, { headers: auth })).json()
-  const draftId = detail.files.find(file => file.role === 'character-draft').id
-  const token = detail.statusUrl.split('/order/s/')[1]
-  const selected = await fetch(base + '/api/orders/access/' + token + '/select', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ draftId }),
+  const producing = await fetch(base + '/api/admin/orders/' + order.id, {
+    method: 'PUT',
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status: 'producing', note: '제작 시작' }),
   })
-  assert.equal(selected.status, 200)
+  assert.equal(producing.status, 200)
   await flushOrderSheetForTests()
   assert.equal(live.rows()[1][11], '제작중')
 

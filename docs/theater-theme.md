@@ -14,7 +14,7 @@
 {"theme":"theater","event":"theater_production_requested","orderId":"<uuid>","from":"awaiting_payment","to":"producing","changedAt":1710000000000,"source":"admin"}
 ```
 
-`source`는 `admin`, `api`, `portone` 중 하나입니다. 다른 웹훅에도 `theme`이 붙습니다. 저택 입금확인 이벤트 `payment_confirmed`는 그대로입니다.
+`source`는 `admin`, `api`, `portone` 중 하나입니다. 다른 웹훅에도 `theme`이 붙습니다. 저택 입금확인 이벤트 `payment_confirmed`는 그대로입니다. 저택도 고객 시안 선택 없이 제작합니다.
 
 ## 제작 파일
 

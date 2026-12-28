@@ -766,7 +766,7 @@ test('the bot can confirm a deposit from chat and read the customer link', async
   assert.equal((await (await fetch(base + '/api/admin/orders/' + third.id, { headers: auth })).json()).status, 'generating_drafts')
 })
 
-test('the customer picks a draft and the site publishes the invitation', async t => {
+test('a confirmed storybook order starts production without customer draft selection', async t => {
   const hooks = []
   const hook = createServer(async (req, res) => {
     const chunks = []
@@ -791,6 +791,19 @@ test('the customer picks a draft and the site publishes the invitation', async t
     method: 'PUT', headers: { ...auth, 'content-type': 'application/json' },
     body: JSON.stringify({ status: 'payment_confirmed' }),
   })).status, 200)
+  const start = Date.now()
+  while (!hooks.some(item => item.event === 'payment_confirmed') && Date.now() - start < 3000) {
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  const confirmed = hooks.find(item => item.event === 'payment_confirmed')
+  assert.equal(confirmed.orderId, order.id)
+  assert.equal(confirmed.to, 'payment_confirmed')
+  assert.equal(confirmed.theme, 'storybook')
+  const paid = await (await fetch(base + receipt.statusPath.replace('/order/s/', '/api/orders/access/'))).json()
+  assert.equal(paid.status, 'payment_confirmed')
+  assert.equal(paid.drafts.length, 0)
+  assert.match(paid.hint, /만들고 있습니다/)
+  assert.doesNotMatch(paid.hint, /시안/)
   async function character(name) {
     const form = new FormData()
     form.set('file', new File([jpeg], name, { type: 'image/jpeg' }))
@@ -800,22 +813,14 @@ test('the customer picks a draft and the site publishes the invitation', async t
   }
   await character('draft-a.jpg')
   const withDrafts = await character('draft-b.jpg')
-  assert.equal(withDrafts.status, 'awaiting_selection')
-  const choice = await (await fetch(base + receipt.statusPath.replace('/order/s/', '/api/orders/access/'))).json()
-  assert.equal(choice.drafts.length, 2)
-  const selected = await (await fetch(base + receipt.statusPath.replace('/order/s/', '/api/orders/access/') + '/select', {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ draftId: choice.drafts[0].id }),
-  })).json()
-  assert.equal(selected.status, 'producing')
-  const start = Date.now()
-  while (!hooks.some(item => item.event === 'draft_selected') && Date.now() - start < 3000) {
-    await new Promise(resolve => setTimeout(resolve, 20))
-  }
-  const picked = hooks.find(item => item.event === 'draft_selected')
-  assert.equal(picked.draftId, choice.drafts[0].id)
-  assert.equal(picked.orderId, order.id)
-  assert.equal(picked.email, undefined)
+  assert.equal(withDrafts.status, 'payment_confirmed')
+  const afterDrafts = await (await fetch(base + receipt.statusPath.replace('/order/s/', '/api/orders/access/'))).json()
+  assert.equal(afterDrafts.status, 'payment_confirmed')
+  assert.equal(afterDrafts.drafts.length, 0)
+  assert.equal((await fetch(base + '/api/admin/orders/' + order.id, {
+    method: 'PUT', headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ status: 'producing' }),
+  })).status, 200)
   async function upload(role, file) {
     const form = new FormData()
     form.set('role', role)
@@ -858,6 +863,59 @@ test('the customer picks a draft and the site publishes the invitation', async t
   assert.match(revised.error, /https:\/\/open\.kakao\.com\/o\/sIMtr0Ci/)
   const still = await (await fetch(base + receipt.statusPath.replace('/order/s/', '/api/orders/access/'))).json()
   assert.equal(still.status, 'completed')
+})
+
+test('a legacy storybook order already waiting for draft selection can still be chosen', async t => {
+  const hooks = []
+  const hook = createServer(async (req, res) => {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    hooks.push(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+    res.writeHead(204)
+    res.end()
+  })
+  await new Promise(resolve => hook.listen(0, '127.0.0.1', resolve))
+  t.after(() => hook.close())
+  const { base, auth } = await listen(t, {
+    ORDER_WEBHOOK_URL: 'http://127.0.0.1:' + hook.address().port + '/hook',
+    ORDER_WEBHOOK_SECRET: 'status-secret',
+  })
+  const receipt = await (await fetch(base + '/api/orders', { method: 'POST', body: orderForm() })).json()
+  const order = (await (await fetch(base + '/api/admin/orders', { headers: auth })).json()).orders
+    .find(item => item.number === receipt.number)
+  assert.equal((await fetch(base + '/api/admin/orders/' + order.id, {
+    method: 'PUT', headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ status: 'payment_confirmed' }),
+  })).status, 200)
+  assert.equal((await fetch(base + '/api/admin/orders/' + order.id, {
+    method: 'PUT', headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ status: 'generating_drafts' }),
+  })).status, 200)
+  async function character(name) {
+    const form = new FormData()
+    form.set('file', new File([jpeg], name, { type: 'image/jpeg' }))
+    const response = await fetch(base + '/api/admin/orders/' + order.id + '/character-drafts', { method: 'POST', headers: auth, body: form })
+    assert.equal(response.status, 200, await response.clone().text())
+    return response.json()
+  }
+  await character('draft-a.jpg')
+  const withDrafts = await character('draft-b.jpg')
+  assert.equal(withDrafts.status, 'awaiting_selection')
+  const choice = await (await fetch(base + receipt.statusPath.replace('/order/s/', '/api/orders/access/'))).json()
+  assert.equal(choice.status, 'awaiting_selection')
+  assert.equal(choice.drafts.length, 2)
+  const selected = await (await fetch(base + receipt.statusPath.replace('/order/s/', '/api/orders/access/') + '/select', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ draftId: choice.drafts[0].id }),
+  })).json()
+  assert.equal(selected.status, 'producing')
+  const start = Date.now()
+  while (!hooks.some(item => item.event === 'draft_selected') && Date.now() - start < 3000) {
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  const picked = hooks.find(item => item.event === 'draft_selected')
+  assert.equal(picked.draftId, choice.drafts[0].id)
+  assert.equal(picked.orderId, order.id)
 })
 
 test('order info exposes the default inquiry channels', async (t) => {
@@ -1083,7 +1141,8 @@ test('card payment sends one order-received email to the customer', async t => {
   assert.match(received[0].text, /김민준 · 이서연 님의 청첩장 주문이 접수되었습니다/)
   assert.match(received[0].text, new RegExp('주문번호 ' + receipt.number))
   assert.match(received[0].text, /신용카드 결제가 확인되었습니다/)
-  assert.match(received[0].text, /캐릭터 시안 2장/)
+  assert.match(received[0].text, /저택 청첩장 제작을 시작합니다/)
+  assert.doesNotMatch(received[0].text, /시안/)
   assert.match(received[0].text, /\/order\/s\/[a-f0-9]{32}/)
   assert.equal((await (await fetch(url)).json()).status, 'payment_confirmed')
 

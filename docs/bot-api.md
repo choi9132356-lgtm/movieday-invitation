@@ -39,7 +39,7 @@ curl -u "admin:$ADMIN_PASSWORD" \
 
 주문 JSON의 `statusUrl`은 고객 진행 주소입니다. 채팅에서 그 주소를 안내할 때 씁니다. Origin이나 `Sec-Fetch-Site` 헤더는 넣지 않습니다.
 
-고객이 시안을 골랐을 때.
+고객이 시안을 골랐을 때. 새 주문은 이 단계를 쓰지 않습니다. 예전에 `awaiting_selection`으로 남아 있는 주문에서만 나갑니다.
 
 ```json
 {"event":"draft_selected","orderId":"<uuid>","draftId":"<시안 파일 uuid>","changedAt":1710000000000}
@@ -55,11 +55,13 @@ curl -u "admin:$ADMIN_PASSWORD" \
 
 ## 상태
 
-`awaiting_payment` 입금대기 → `payment_confirmed` 입금확인 → `generating_drafts` 시안생성중 → `awaiting_selection` 시안선택대기 → `producing` 제작중 → `completed` 완료.
+새 저택 주문은 `awaiting_payment` 입금대기 → `payment_confirmed` 입금확인 → `producing` 제작중 → `completed` 완료입니다. 입금확인 웹훅 `payment_confirmed`는 그대로 나갑니다. 고객 진행 화면은 결제 확인 뒤 제작 중으로 보여 줍니다.
+
+극장·동화책은 입금확인 시 상태가 바로 `producing`이 되고, 웹훅은 `theater_production_requested` 또는 `popup_production_requested`입니다.
+
+예전 저택 주문만 `generating_drafts` 시안생성중 → `awaiting_selection` 시안선택대기를 거칠 수 있습니다. 시안생성중일 때 시안을 2장 올리면 서버가 시안선택대기로 바꿉니다. 고객이 고르면 제작중으로 바뀝니다. 입금확인 상태에서 시안을 올려도 새 주문은 시안선택대기로 바뀌지 않습니다.
 
 그 밖에 `failed` 오류, `revision_requested` 수정요청, `cancelled` 취소.
-
-시안을 2장 올리면, 상태가 입금확인 또는 시안생성중일 때 서버가 시안선택대기로 바꿉니다. 고객이 고르면 제작중으로 바뀝니다.
 
 ## 호출
 
@@ -118,7 +120,7 @@ curl -u "admin:$ADMIN_PASSWORD" \
 
 `POST .../deliver`는 표지, 카드 둘, 영상이 있어야 합니다. 서버가 청첩장을 만들어 바로 공개하고, 메일이 설정되어 있으면 고객에게 링크를 보냅니다. 사장님 승인 단계는 없습니다. 수정 요청 뒤에 파일을 다시 올리고 `deliver`를 부르면 같은 링크의 내용이 바뀝니다.
 
-진행 중 상태는 `PUT`으로 `generating_drafts`, `producing`, `failed`를 보낼 수 있습니다.
+진행 중 상태는 `PUT`으로 `generating_drafts`, `producing`, `failed`를 보낼 수 있습니다. 새 저택 주문은 입금확인 뒤 `producing`으로 바꾸면 됩니다.
 
 ## 주문 시트
 
