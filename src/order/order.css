@@ -28,7 +28,7 @@
 .order-page header a { text-decoration: none; }
 .order-page header > a:first-child { color: var(--ink); font-weight: 700; letter-spacing: -0.045em; font-size: 1.05rem; }
 .order-page header > a:last-child, .order-nav a { color: var(--muted); font-size: .88rem; font-weight: 550; }
-.order-nav { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .55rem .9rem; }
+.order-nav { display: flex; align-items: center; justify-content: flex-end; gap: .9rem; }
 .order-page h1, .order-page h2 {
   font-family: "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
   font-weight: 680;

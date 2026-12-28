@@ -1,6 +1,6 @@
 # 극장 청첩장
 
-저택 청첩장과 같은 주문·관리자 API를 씁니다. 화면 이름은 저택이고, 내부 값 `storybook`은 그대로입니다. 인증은 HTTP Basic, 사용자 이름 `admin`, 비밀번호는 `ADMIN_PASSWORD`입니다.
+저택 청첩장과 같은 주문·관리자 API를 씁니다. 화면 이름은 저택이고, 내부 값 `storybook`은 그대로입니다. 인증은 HTTP Basic, 사용자 이름 `admin`, 비밀번호는 `ADMIN_PASSWORD`입니다. 주문 페이지 극장 테마 카드 대표 이미지는 `public/theater/hero-theater.jpg`입니다.
 
 ## 주문
 
