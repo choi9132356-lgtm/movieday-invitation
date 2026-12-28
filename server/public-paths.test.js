@@ -18,7 +18,7 @@ test('the site root redirects to the order page and the sample stays at /sample'
   const splash = html.match(/<script>([^<]+)<\/script>/)[1]
   const classes = pathname => {
     const added = []
-    const location = { pathname }
+    const location = { pathname, search: '' }
     const document = { documentElement: { classList: {
       add(name) { added.push(name) },
       contains(name) { return added.includes(name) },
@@ -32,7 +32,7 @@ test('the site root redirects to the order page and the sample stays at /sample'
   assert.deepEqual(classes('/w/123e4567-e89b-12d3-a456-426614174000'), ['mv-splash'])
   const lockedWedding = pathname => {
     const added = ['sb-locked']
-    const location = { pathname }
+    const location = { pathname, search: '' }
     const document = { documentElement: { classList: {
       add(name) { added.push(name) },
       contains(name) { return added.includes(name) },

@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { consentVersion } from '../src/order-shared.js'
+import { invitationRoutes } from './invitations.js'
+import { resetOrderLimits } from './orders.js'
+
+const jpeg = Buffer.from(
+  '/9j/4AAQSkZJRgABAQAAAQABAAD/2wCEAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAA//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AfwD/2Q==',
+  'base64',
+)
+
+function orderForm(extra = {}) {
+  const form = new FormData()
+  form.set('details', JSON.stringify({
+    design: 'green',
+    profiles: {
+      groom: { name: '김민수', job: '디자이너', hobbies: ['영화'], traits: '약속을 잘 지켜요.' },
+      bride: { name: '이지혜', job: '기획자', hobbies: ['산책'], traits: '웃음이 많아요.' },
+    },
+    date: '2026-12-23', time: '11:30', venue: '메이 가든 웨딩홀', hall: '3층 그랜드볼룸',
+    address: '서울특별시 중구 세종대로 110', ordererName: '김주문', email: 'guest@example.com', phone: '010-1234-5678',
+    greeting: '', subway: '', bus: '', parking: '', meal: '', accounts: {},
+    consents: { terms: true, privacy: true, refund: true, version: consentVersion },
+    ...extra,
+  }))
+  form.append('groomFaces', new File([jpeg], 'groom.jpg', { type: 'image/jpeg' }))
+  form.append('brideFaces', new File([jpeg], 'bride.jpg', { type: 'image/jpeg' }))
+  return form
+}
+
+test('theater orders skip drafts and the default sample stays on the storybook invitation', async t => {
+  resetOrderLimits()
+  const previous = {
+    ORDER_BANK_NAME: process.env.ORDER_BANK_NAME,
+    ORDER_ACCOUNT_NUMBER: process.env.ORDER_ACCOUNT_NUMBER,
+    ORDER_ACCOUNT_HOLDER: process.env.ORDER_ACCOUNT_HOLDER,
+    ORDER_PRICE_KRW: process.env.ORDER_PRICE_KRW,
+    ORDER_WEBHOOK_URL: process.env.ORDER_WEBHOOK_URL,
+    ORDER_WEBHOOK_SECRET: process.env.ORDER_WEBHOOK_SECRET,
+  }
+  Object.assign(process.env, {
+    ORDER_BANK_NAME: '테스트은행', ORDER_ACCOUNT_NUMBER: '000-0000-0000', ORDER_ACCOUNT_HOLDER: '무비데이', ORDER_PRICE_KRW: '10000',
+  })
+  const hooks = []
+  const hook = createServer((req, res) => {
+    const chunks = []
+    req.on('data', chunk => chunks.push(chunk))
+    req.on('end', () => {
+      hooks.push(JSON.parse(Buffer.concat(chunks).toString()))
+      res.writeHead(200)
+      res.end()
+    })
+  })
+  await new Promise(resolve => hook.listen(0, '127.0.0.1', resolve))
+  process.env.ORDER_WEBHOOK_URL = 'http://127.0.0.1:' + hook.address().port + '/hook'
+  process.env.ORDER_WEBHOOK_SECRET = 'theater-secret'
+  const directory = await mkdtemp(join(tmpdir(), 'movieday-theater-'))
+  const route = invitationRoutes({ directory, password: 'test-pass' })
+  const server = createServer((req, res) => {
+    route(req, res, () => { res.writeHead(404); res.end() }).catch(() => { res.writeHead(500); res.end() })
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(async () => {
+    server.close()
+    hook.close()
+    route.close()
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+    await rm(directory, { recursive: true, force: true })
+  })
+  const base = 'http://127.0.0.1:' + server.address().port
+  const auth = { authorization: 'Basic ' + Buffer.from('admin:test-pass').toString('base64') }
+
+  const created = await fetch(base + '/api/orders', { method: 'POST', body: orderForm({ theme: 'theater' }) })
+  assert.equal(created.status, 201)
+  const receipt = await created.json()
+  const listed = await (await fetch(base + '/api/admin/orders', { headers: auth })).json()
+  const order = listed.orders.find(item => item.number === receipt.number)
+  assert.equal(order.theme, 'theater')
+
+  const confirmed = await fetch(base + '/api/admin/orders/' + order.id, {
+    method: 'PUT', headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ status: 'payment_confirmed' }),
+  })
+  assert.equal(confirmed.status, 200)
+  assert.equal((await confirmed.json()).status, 'producing')
+  const start = Date.now()
+  while (!hooks.some(item => item.event === 'theater_production_requested') && Date.now() - start < 3000) {
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  const production = hooks.find(item => item.event === 'theater_production_requested')
+  assert.equal(production.theme, 'theater')
+  assert.equal(production.to, 'producing')
+  assert.equal(hooks.some(item => item.event === 'payment_confirmed'), false)
+
+  const draft = new FormData()
+  draft.append('file', new File([jpeg], 'draft.jpg', { type: 'image/jpeg' }))
+  assert.equal((await fetch(base + '/api/admin/orders/' + order.id + '/character-drafts', {
+    method: 'POST', headers: auth, body: draft,
+  })).status, 409)
+
+  const storybook = await fetch(base + '/api/sample-invitation')
+  const theater = await (await fetch(base + '/api/sample-invitation?theme=theater')).json()
+  assert.equal(theater.theme, 'theater')
+  assert.equal(theater.groom, '김민수')
+  assert.equal(theater.bride, '이지혜')
+  assert.equal(theater.date, '2026-12-23')
+  assert.equal(theater.time, '11:30')
+  if (storybook.ok) {
+    const sample = await storybook.json()
+    assert.notEqual(sample.theme, 'theater')
+  } else {
+    assert.equal(storybook.status, 404)
+  }
+})

@@ -1,5 +1,18 @@
 export const consentVersion = '2026-12-16.drive-2'
 
+export const invitationThemes = [
+  { id: 'storybook', name: '동화책 청첩장', summary: '책 표지를 누르면 동화책이 열리며 두 분의 이야기가 시작됩니다. 시안 2장 중 하나를 고른 뒤 제작합니다.' },
+  { id: 'theater', name: '극장 청첩장', summary: '필름 카운트다운 후 붉은 커튼을 열고 두 분이 무대에 등장해 하객을 초대하는 영화관 컨셉. 시안 선택 없이 사진만 올리면 바로 제작돼요.' },
+]
+
+export function invitationTheme(id) {
+  return id === 'theater' ? 'theater' : 'storybook'
+}
+
+export function themeLabel(id) {
+  return invitationThemes.find(theme => theme.id === invitationTheme(id))?.name || '동화책 청첩장'
+}
+
 export const productionTimeNotice = '청첩장은 결제 확인 후 24시간 이내에 완성됩니다. 시간은 결제가 확인된 때부터 세고, 시안을 고르실 때까지 기다리던 시간은 포함하지 않습니다.'
 
 export const defaultGreeting = [
