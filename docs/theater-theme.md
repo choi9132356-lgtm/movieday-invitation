@@ -6,6 +6,8 @@
 
 주문 JSON의 `theme`은 `storybook` 또는 `theater`입니다. 값이 없으면 `storybook`입니다. 기존 주문도 `storybook`으로 봅니다.
 
+금액은 서버가 테마별로 정합니다. 기본은 `ORDER_PRICE_KRW`이고, `ORDER_PRICE_STORYBOOK_KRW`와 `ORDER_PRICE_THEATER_KRW`가 있으면 그 테마 금액이 됩니다. 주문 저장, 카드 결제, 입금 안내는 주문에 저장된 테마 금액을 씁니다. 클라이언트가 보낸 금액은 쓰지 않습니다.
+
 극장 주문은 시안 단계가 없습니다. 입금확인 또는 카드 결제 확인 시 상태가 바로 `producing`이 되고, 웹훅은 `payment_confirmed` 대신 아래 이벤트를 보냅니다.
 
 ```json
@@ -30,6 +32,8 @@ curl -u "admin:$ADMIN_PASSWORD" -F role=invitation-video -F file=@show.mp4 \
 curl -u "admin:$ADMIN_PASSWORD" -X POST \
   "https://invite.movieday.co.kr/api/admin/orders/$ORDER_ID/deliver"
 ```
+
+관리자 초안 저장 `PUT /api/admin/drafts/:id`의 `details.theme`도 `storybook` 또는 `theater`로 저장됩니다. 요청에 `theme`이 없거나 다른 값이면 기존 초안의 테마를 유지합니다. 공개된 청첩장 JSON의 `theme`이 `theater`여야 `/w/...`가 극장 화면으로 열립니다.
 
 `cover`가 극장 무대 대표 이미지입니다. `main`도 표지로 인정합니다. 공개된 청첩장 JSON의 `theme`이 `theater`이면 `/w/...`는 동화책 오프닝 없이 `▶ 상영 시작`을 보여 주고, 탭하면 본 영상을 소리와 함께 재생합니다.
 

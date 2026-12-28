@@ -56,7 +56,10 @@ const reviewWhen = computed(() => form.date && form.time ? weddingTime(form.date
 const urls = []
 
 const closed = computed(() => info.value && info.value.remainingToday <= 0)
-const priceLabel = computed(() => info.value?.priceLabel || '10,000원')
+const priceLabel = computed(() => info.value?.themePrices?.[form.theme]?.priceLabel || info.value?.priceLabel || '10,000원')
+function themePrice(theme) {
+  return info.value?.themePrices?.[theme]?.priceLabel || info.value?.priceLabel || '10,000원'
+}
 
 onMounted(async () => {
   document.title = '청첩장 신청 | 무비데이'
@@ -288,7 +291,7 @@ async function sendOrder() {
       </template>
       <form v-else ref="orderForm" novalidate @submit.prevent="submit">
         <h1>애니메이션 청첩장 신청</h1>
-        <p class="order-lead">얼굴 사진으로 캐릭터를 만들고, 모바일 청첩장 링크를 제작합니다. 세 가지 상품 모두 {{ priceLabel }}이며 회원가입 없이 주문할 수 있습니다.</p>
+        <p class="order-lead">얼굴 사진으로 캐릭터를 만들고, 모바일 청첩장 링크를 제작합니다. 동화책·극장 두 가지 테마 중 고르고, 색상은 세 가지 중에서 고를 수 있습니다. 회원가입 없이 주문할 수 있습니다.</p>
         <ol class="order-steps" aria-label="진행 순서">
           <li class="current">내용 입력</li>
           <li>내용 확인</li>
@@ -311,6 +314,7 @@ async function sendOrder() {
               <label v-for="theme in invitationThemes" :key="theme.id" class="order-theme">
                 <input v-model="form.theme" type="radio" name="theme" :value="theme.id" required>
                 <strong>{{ theme.name }}</strong>
+                <span class="order-theme-price">{{ themePrice(theme.id) }}</span>
                 <span>{{ theme.summary }}</span>
                 <a :href="theme.id === 'theater' ? '/sample?theme=theater' : '/sample'" target="_blank" rel="noopener">샘플 보기</a>
               </label>
@@ -320,14 +324,13 @@ async function sendOrder() {
 
         <fieldset :disabled="sending || closed" aria-labelledby="design-section">
           <details class="order-section" open @toggle="updateSections">
-            <summary id="design-section" class="order-section-title">모바일 청첩장 상품 선택</summary>
+            <summary id="design-section" class="order-section-title">청첩장 색상 선택</summary>
             <div class="order-designs">
               <div v-for="design in invitationDesigns" :key="design.id" class="order-design" :style="{ '--design-color': design.color }">
                 <label>
                   <input v-model="form.design" type="radio" name="design" :value="design.id" required>
                   <span class="order-design-swatch" aria-hidden="true"></span>
                   <strong>{{ design.name }}</strong>
-                  <span>{{ priceLabel }}</span>
                 </label>
                 <a :href="'/sample?design=' + design.id" target="_blank" rel="noopener" :aria-label="design.name + ' 미리보기 (새 창)'">미리보기</a>
               </div>
@@ -336,7 +339,7 @@ async function sendOrder() {
         </fieldset>
 
         <section v-if="info?.cardMode === 'TEST'" class="order-result">
-          <strong>신용카드 결제 · {{ invitationDesign(form.design).name }} · {{ priceLabel }}</strong>
+          <strong>신용카드 결제 · {{ invitationDesign(form.design).name }}</strong>
           <CardPayment :design="invitationDesign(form.design).id" :price="priceLabel" />
         </section>
         <p v-if="info?.cardMode === 'LIVE'" class="order-note">신용카드 또는 계좌이체로 결제할 수 있습니다.</p>
@@ -483,7 +486,7 @@ async function sendOrder() {
         <dl>
           <dt>신랑</dt><dd>{{ form.profiles.groom.name }}</dd>
           <dt>신부</dt><dd>{{ form.profiles.bride.name }}</dd>
-          <dt>청첩장 디자인</dt><dd>{{ invitationDesign(form.design).name }}</dd>
+          <dt>청첩장 색상</dt><dd>{{ invitationDesign(form.design).name }}</dd>
           <dt>결제</dt><dd>{{ priceLabel }} · {{ form.paymentMethod === 'card' ? '신용카드' : '계좌이체' }}</dd>
           <dt>예식 일시</dt><dd>{{ reviewWhen }}</dd>
           <dt>예식장</dt><dd>{{ form.venue }}</dd>
