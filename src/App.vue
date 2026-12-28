@@ -55,8 +55,9 @@ const portraits = {
 }
 const coverFailed = ref(false)
 const theater = invitation.theme === 'theater'
+const popup = invitation.theme === 'popup'
 const samplePlayback = Boolean(invitation.isSample)
-const tapOpening = !invitation.isSample && (theater || invitation.opening === 'tap')
+const tapOpening = !invitation.isSample && (theater || popup || invitation.opening === 'tap')
 const showStarted = ref(false)
 const soundOn = ref(false)
 const holdHeavyMedia = ref(typeof document !== 'undefined' && document.documentElement.classList.contains('sb-locked') && !window.__sbMainMedia)

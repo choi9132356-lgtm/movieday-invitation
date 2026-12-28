@@ -2,7 +2,7 @@
 import CardPayment from './CardPayment.vue'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { accountSides, emptyAccounts } from '../accounts.js'
-import { animationEditLockedNotice, compileProfile, consentVersion, defaultGreeting, emptyProfileForm, invitationThemes, productionTimeNotice, profileLimits } from '../order-shared.js'
+import { animationEditLockedNotice, compileProfile, consentVersion, defaultGreeting, directProductionTheme, emptyProfileForm, invitationThemes, productionTimeNotice, profileLimits, sampleHref, themeLabel } from '../order-shared.js'
 import { weddingTime } from '../wedding-date.js'
 import BusinessFooter from './BusinessFooter.vue'
 import ContactBlock from './ContactBlock.vue'
@@ -57,6 +57,7 @@ const urls = []
 
 const closed = computed(() => info.value && info.value.remainingToday <= 0)
 const priceLabel = computed(() => info.value?.themePrices?.[form.theme]?.priceLabel || info.value?.priceLabel || '10,000원')
+const directTheme = computed(() => directProductionTheme(form.theme))
 function themePrice(theme) {
   return info.value?.themePrices?.[theme]?.priceLabel || info.value?.priceLabel || '10,000원'
 }
@@ -261,17 +262,18 @@ async function sendOrder() {
         <nav class="order-nav">
           <a href="/sample">저택 샘플</a>
           <a href="/sample?theme=theater">극장 샘플</a>
+          <a href="/sample?theme=popup">동화책 샘플</a>
           <a href="/order/lookup">주문 찾기</a>
         </nav>
       </header>
       <template v-if="result">
         <div class="order-progress">
           <h1>신청 완료 · 입금 대기</h1>
-          <p v-if="result.bank?.configured">아래 계좌로 {{ result.priceLabel }}을 입금해 주세요. 입금 메모에는 주문번호를 적어 주세요. <template v-if="form.theme === 'theater'">무비데이가 입금을 확인하면 바로 제작을 시작합니다.</template><template v-else>무비데이가 입금을 확인하면 시안 2장을 준비합니다. 시안이 준비되면 ‘내 주문 진행 확인’에서 마음에 드는 시안 1장을 골라 주세요.</template></p>
-          <p v-else>입금 계좌 안내를 기다려 주세요. {{ form.theme === 'theater' ? '무비데이가 입금을 확인하면 바로 제작을 시작합니다.' : '무비데이가 입금을 확인하면 시안 2장을 준비합니다.' }}</p>
-          <p v-if="result.draftEmailEnabled && form.theme !== 'theater'">시안이 준비되면 이메일로도 알려드려요.</p>
+          <p v-if="result.bank?.configured">아래 계좌로 {{ result.priceLabel }}을 입금해 주세요. 입금 메모에는 주문번호를 적어 주세요. <template v-if="directTheme">무비데이가 입금을 확인하면 바로 제작을 시작합니다.</template><template v-else>무비데이가 입금을 확인하면 시안 2장을 준비합니다. 시안이 준비되면 ‘내 주문 진행 확인’에서 마음에 드는 시안 1장을 골라 주세요.</template></p>
+          <p v-else>입금 계좌 안내를 기다려 주세요. {{ directTheme ? '무비데이가 입금을 확인하면 바로 제작을 시작합니다.' : '무비데이가 입금을 확인하면 시안 2장을 준비합니다.' }}</p>
+          <p v-if="result.draftEmailEnabled && !directTheme">시안이 준비되면 이메일로도 알려드려요.</p>
         </div>
-        <p class="order-note">{{ form.theme === 'theater' ? '청첩장은 결제 확인 후 24시간 이내에 완성됩니다.' : productionTimeNotice }}</p>
+        <p class="order-note">{{ directTheme ? '청첩장은 결제 확인 후 24시간 이내에 완성됩니다.' : productionTimeNotice }}</p>
         <section class="order-result" aria-labelledby="order-number-title">
           <h2 id="order-number-title">주문번호</h2>
           <p><strong>{{ result.number }}</strong></p>
@@ -291,15 +293,15 @@ async function sendOrder() {
       </template>
       <form v-else ref="orderForm" novalidate @submit.prevent="submit">
         <h1>애니메이션 청첩장 신청</h1>
-        <p class="order-lead">얼굴 사진으로 캐릭터를 만들고, 모바일 청첩장 링크를 제작합니다. 저택·극장 두 가지 테마 중 고르고, 색상은 세 가지 중에서 고를 수 있습니다. 회원가입 없이 주문할 수 있습니다.</p>
+        <p class="order-lead">얼굴 사진으로 캐릭터를 만들고, 모바일 청첩장 링크를 제작합니다. 저택·극장·동화책 세 가지 테마 중 고르고, 색상은 세 가지 중에서 고를 수 있습니다. 회원가입 없이 주문할 수 있습니다.</p>
         <ol class="order-steps" aria-label="진행 순서">
           <li class="current">내용 입력</li>
           <li>내용 확인</li>
           <li>결제</li>
-          <li v-if="form.theme !== 'theater'">시안 선택</li>
+          <li v-if="!directTheme">시안 선택</li>
           <li>완성</li>
         </ol>
-        <p class="order-price"><template v-if="form.theme === 'theater'">결제가 확인되면 올려 주신 사진으로 극장 청첩장과 초대 영상이 바로 만들어집니다.</template><template v-else>결제가 확인되면 시안 2장 중 하나를 고르고, 그 시안으로 청첩장과 초대 영상이 만들어집니다.</template> 이름, 예식 일시, 예식장은 영상·자막·내레이션에 입력한 그대로 들어갑니다. 신청 후 입력 실수는 고칠 수 없고, 저희 실수로 잘못 나온 경우에만 다시 만듭니다. {{ form.theme === 'theater' ? '청첩장은 결제 확인 후 24시간 이내에 완성됩니다.' : productionTimeNotice }}</p>
+        <p class="order-price"><template v-if="directTheme">결제가 확인되면 올려 주신 사진으로 {{ themeLabel(form.theme) }}과 초대 영상이 바로 만들어집니다.</template><template v-else>결제가 확인되면 시안 2장 중 하나를 고르고, 그 시안으로 청첩장과 초대 영상이 만들어집니다.</template> 이름, 예식 일시, 예식장은 영상·자막·내레이션에 입력한 그대로 들어갑니다. 신청 후 입력 실수는 고칠 수 없고, 저희 실수로 잘못 나온 경우에만 다시 만듭니다. {{ directTheme ? '청첩장은 결제 확인 후 24시간 이내에 완성됩니다.' : productionTimeNotice }}</p>
         <p class="order-lock-notice" role="note">{{ animationEditLockedNotice }} 갤러리 사진, 인사말, 계좌, 주소와 오시는 길 안내는 완성 뒤에도 수정할 수 있습니다.</p>
         <p v-if="closed" class="order-error" role="status">오늘은 신청이 마감되었습니다. 내일 다시 신청해 주세요.</p>
         <p v-if="error" class="order-error" role="alert">{{ error }}</p>
@@ -313,10 +315,11 @@ async function sendOrder() {
             <div class="order-themes">
               <label v-for="theme in invitationThemes" :key="theme.id" class="order-theme">
                 <input v-model="form.theme" type="radio" name="theme" :value="theme.id" required>
+                <img v-if="theme.image" class="order-theme-image" :src="theme.image" :alt="theme.name + ' 대표 이미지'" width="960" height="540">
                 <strong>{{ theme.name }}</strong>
                 <span class="order-theme-price">{{ themePrice(theme.id) }}</span>
                 <span>{{ theme.summary }}</span>
-                <a :href="theme.id === 'theater' ? '/sample?theme=theater' : '/sample'" target="_blank" rel="noopener">샘플 보기</a>
+                <a :href="sampleHref(theme.id)" target="_blank" rel="noopener">샘플 보기</a>
               </label>
             </div>
           </details>

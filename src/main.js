@@ -34,12 +34,13 @@ if (returnToken && /^[a-f0-9]{32}$/.test(returnToken)) {
   })
 } else if (path === '/') {
   location.replace('/order')
-} else if (path === '/sample' || path === '/sample/theater') {
+} else if (path === '/sample' || path === '/sample/theater' || path === '/sample/popup') {
   const design = new URLSearchParams(location.search).get('design')
-  const theaterSample = path === '/sample/theater' || new URLSearchParams(location.search).get('theme') === 'theater'
-  fetch(theaterSample ? '/api/sample-invitation?theme=theater' : '/api/sample-invitation').then(async response => {
+  const requested = path === '/sample/theater' ? 'theater' : path === '/sample/popup' ? 'popup' : new URLSearchParams(location.search).get('theme')
+  const sampleTheme = requested === 'theater' || requested === 'popup' ? requested : 'storybook'
+  fetch(sampleTheme === 'storybook' ? '/api/sample-invitation' : '/api/sample-invitation?theme=' + sampleTheme).then(async response => {
     if (!response.ok) return undefined
-    return { ...invitationFromDraft(await response.json(), file => '/api/media/' + file.id), isSample: true, theme: theaterSample ? 'theater' : 'storybook' }
+    return { ...invitationFromDraft(await response.json(), file => '/api/media/' + file.id), isSample: true, theme: sampleTheme }
   }).catch(() => undefined).then(details => createApp(App, { details, invitationId: 'home', design }).mount('#app'))
 } else if (location.protocol === 'file:') {
   createApp(App, { preview: true }).mount('#app')

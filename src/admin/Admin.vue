@@ -95,7 +95,7 @@ onUnmounted(clearPreview)
 function openDraft(record = emptyDraft()) {
   const accounts = emptyAccounts()
   for (const { key } of accountSides) Object.assign(accounts[key], record.accounts?.[key])
-  draft.value = { ...emptyDraft(), ...record, theme: record.theme === 'theater' ? 'theater' : 'storybook', accounts,
+  draft.value = { ...emptyDraft(), ...record, theme: record.theme === 'theater' || record.theme === 'popup' ? record.theme : 'storybook', accounts,
     profiles: { groom: profileFormFromStored(record.profiles?.groom), bride: profileFormFromStored(record.profiles?.bride) },
     photos: [...(record.photos || [])],
     photoPositions: (record.photos || []).map((_, index) => record.photoPositions?.[index] ?? [50, 50]) }

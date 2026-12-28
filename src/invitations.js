@@ -1,7 +1,9 @@
 import { accountList } from './accounts.js'
 
 function mediaSrc(file, mediaUrl) {
-  return file ? mediaUrl(file) : ''
+  if (!file) return ''
+  if (typeof file === 'string') return file
+  return mediaUrl(file)
 }
 
 export function invitationFromDraft(draft, mediaUrl) {
@@ -16,7 +18,7 @@ export function invitationFromDraft(draft, mediaUrl) {
     }
   }
   return {
-    couple: { groom, bride }, date, time, design: draft.design, theme: draft.theme === 'theater' ? 'theater' : 'storybook',
+    couple: { groom, bride }, date, time, design: draft.design, theme: draft.theme === 'theater' || draft.theme === 'popup' ? draft.theme : 'storybook',
     opening: draft.opening === 'tap' ? 'tap' : '',
     venue: { name: venue, hall, address, subway: draft.subway, bus: draft.bus, parking: draft.parking, meal: draft.meal },
     greeting: greeting.split('\n').filter(line => line.trim()),
