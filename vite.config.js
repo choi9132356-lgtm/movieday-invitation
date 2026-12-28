@@ -10,8 +10,10 @@ export default defineConfig({
     transformIndexHtml: {
       order: 'pre',
       handler(html, ctx) {
-        const path = String(ctx?.originalUrl || '').split('?')[0].replace(/\/+$/, '') || '/'
-        return path === '/sample' ? sampleStorybookHtml(html) : html
+        const url = new URL(ctx?.originalUrl || '/', 'http://localhost')
+        const path = url.pathname.replace(/\/+$/, '') || '/'
+        const theater = path === '/sample/theater' || (path === '/sample' && url.searchParams.get('theme') === 'theater')
+        return path === '/sample' && !theater ? sampleStorybookHtml(html) : html
       },
     },
   }, {

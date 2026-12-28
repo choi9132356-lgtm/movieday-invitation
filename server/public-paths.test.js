@@ -44,3 +44,34 @@ test('the site root redirects to the order page and the sample stays at /sample'
   assert.deepEqual(classes('/sample'), ['sb-locked'])
   assert.deepEqual(classes('/sample/'), ['sb-locked'])
 })
+
+test('sample pages mount theme tabs and guest invitations do not', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1])
+  const tabs = scripts.find(script => script.includes('sample-theme-tabs'))
+  assert.ok(tabs)
+  function mount(pathname, search) {
+    const appended = []
+    const classes = []
+    const document = {
+      documentElement: { classList: { add(name) { classes.push(name) } } },
+      body: { appendChild(node) { appended.push(node) } },
+      createElement() {
+        return { className: '', innerHTML: '', addEventListener() {} }
+      },
+      querySelectorAll() { return [] },
+    }
+    new Function('location', 'document', 'URLSearchParams', tabs)({ pathname, search }, document, URLSearchParams)
+    return { appended, classes }
+  }
+  const storybook = mount('/sample', '')
+  assert.equal(storybook.appended.length, 1)
+  assert.match(storybook.appended[0].innerHTML, /동화책/)
+  assert.match(storybook.appended[0].innerHTML, /href="\/sample\?theme=theater"/)
+  assert.match(storybook.appended[0].innerHTML, /aria-current="page">동화책/)
+  const theater = mount('/sample', '?theme=theater')
+  assert.match(theater.appended[0].innerHTML, /aria-current="page">극장/)
+  assert.equal(theater.classes.includes('sample-theme-theater'), true)
+  assert.equal(mount('/sample/theater', '').appended.length, 1)
+  assert.equal(mount('/w/123e4567-e89b-12d3-a456-426614174000', '').appended.length, 0)
+})
