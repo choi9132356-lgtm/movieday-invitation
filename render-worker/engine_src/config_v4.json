@@ -1,0 +1,229 @@
+{
+  "groom": "봉준",
+  "bride": "신원",
+  "groom_en": "Bongjun",
+  "bride_en": "Shinwon",
+  "date": "2022.03.05",
+  "input_dir": "/workspace/wedding_engine/input",
+  "music_path": "/workspace/wedding_engine/assets/music/Dreamer.mp3",
+  "music_license": "Kevin MacLeod - Dreamer (incompetech.com), CC BY 4.0",
+  "music_runner_ups": [
+    "There is Romance - Kevin MacLeod (incompetech.com), CC BY 4.0 (solo romantic wedding piano, ~99 BPM)",
+    "Last Kiss Goodnight - Kevin MacLeod (incompetech.com), CC BY 4.0 (romantic piano + strings + guitar ballad)"
+  ],
+  "stock_overlays": [
+    "Mixkit #18111 (sparkles_mixkit.mp4) - Mixkit Stock Video Free License",
+    "Mixkit #44694 (bokeh2_mixkit.mp4) - Mixkit Stock Video Free License",
+    "Mixkit #48011 (lightleak_mixkit.mp4) - Mixkit Stock Video Free License"
+  ],
+  "pacing": {
+    "bpm_hint": 99.4,
+    "xfade_sec": 0.6,
+    "audio_fade_in": 1.5,
+    "audio_fade_out": 3.5
+  },
+  "chapters": {
+    "photos_1": [
+      {
+        "file": "900497bb295684b0e4a8a1ad51548cbd38b8277f455af6087e4fe6b1f3ef18d2.jpg",
+        "mode": "portrait_feathered",
+        "badge": "봉준 ♥ 신원\n2022.03.05"
+      },
+      {
+        "file": "37b6e38cd2df66104572f0f70d1befc5ffe3be56761e036bdb167563be9a2f87.jpg",
+        "mode": "portrait_feathered",
+        "badge": "Our Story"
+      },
+      {
+        "file": "f49b1b973f8967c1be65eac89e477c92ac4bdff4187ee9e03f443e65d4bb234a.jpg",
+        "mode": "portrait_feathered",
+        "badge": "Timeless"
+      },
+      {
+        "file": "18417cf365edb32542554a9a61ab33d32743765ca2fe00e416e5829262890144.jpg",
+        "mode": "portrait_feathered",
+        "badge": "Pure Love"
+      }
+    ],
+    "polaroids": [
+      {
+        "file": "7f581d1c913899b7415ebb27233aa1409f1fca3e198a9d3aa063b113487ec9bb.jpg",
+        "caption_kr": "함께 웃었던 봄날",
+        "caption_en": "SPRING DAYS TOGETHER",
+        "secondary": "45942e7f015dadbef34246bc89d01eba1df968f9b19600cc4843703915770c05.jpg",
+        "background": "9833823434da145f132b57a72a6e55ed2e69add17e74b04e855f4b8760691885.jpg"
+      },
+      {
+        "file": "6a8daa43172f2f4a5b067926172477f27f18e0c472c6b3358ad83b45a10932c4.jpg",
+        "caption_kr": "따뜻한 시선",
+        "caption_en": "WARMTH IN YOUR EYES",
+        "secondary": "70eb58f94025c87cce898ace78723584bfecf1064225095657a721bb8b52f933.jpg",
+        "background": "e7bb72ef8096fb4afcd16bf2b15c1505a9673429bf2a4256dedf788faeb531ea.jpg"
+      },
+      {
+        "file": "6fd8987981bc28232e2158e9411892d8d2ed3278f44347fdfcf94bd21b93b037.jpg",
+        "caption_kr": "소소한 행복",
+        "caption_en": "EVERYDAY HAPPINESS",
+        "secondary": "bafc1aa6b001d4458679628aadcc5ecc55013d2f76099e6928bf900ca0cc6b58.jpg",
+        "background": "fa1ec840dffa70de55b25c4fc6b75492bf4da591112f47e21b9e510c617ee21f.jpg"
+      },
+      {
+        "file": "4ba892d67f470f5eb939667d60282718f88f85074141ef463aae8bc5ddc014a3.jpg",
+        "caption_kr": "서로의 손에 약속을 담아",
+        "caption_en": "OUR PROMISE",
+        "secondary": "88a1faa86e13f878994070e703d559ab43cd89ab612411510f816ab7cba8e7e0.jpg",
+        "background": "8dbe42dc7e94dd4ce801b35bb51601ab7c199f8495541692a6526bd0fec3073f.jpg"
+      }
+    ],
+    "interior_1": [
+      {
+        "kind": "room",
+        "room": "room_chair_single.jpg",
+        "photos": [
+          "1ae7684c605aab9ef35c2be352806d5b633a0ecad9a660842395110cc1217170.jpg"
+        ],
+        "zoom": [
+          1.01,
+          1.12
+        ],
+        "pan": [
+          -0.02,
+          0.02
+        ]
+      },
+      {
+        "kind": "room",
+        "room": "room_console_landscape.jpg",
+        "photos": [
+          "067b8a967bb38ffc63f51b442b9b0a8080662eff04ecc4bf58bdee3484020948.jpg"
+        ],
+        "zoom": [
+          1.02,
+          1.13
+        ],
+        "pan": [
+          0.02,
+          -0.02
+        ]
+      },
+      {
+        "kind": "room",
+        "room": "room_brick_dual.jpg",
+        "photos": [
+          "30976908de6855e404f5ae64db98c03092eee7b8d91af30d10bf4ea9b6d7ba9b.jpg",
+          "77e9903a4e1b6921e6ca4027ef5ed44354ecfae94f434127f9e946327395e439.jpg"
+        ],
+        "zoom": [
+          1.04,
+          1.12
+        ],
+        "pan": [
+          -0.03,
+          0.03
+        ]
+      },
+      {
+        "kind": "room",
+        "room": "room_tulle_tilted.jpg",
+        "photos": [
+          "55aa53adf386532d7e3fcccd517fbf55737344effddebf40465dc0c8753fc7be.jpg"
+        ],
+        "zoom": [
+          1.01,
+          1.12
+        ],
+        "pan": [
+          0.02,
+          -0.02
+        ]
+      }
+    ],
+    "photos_2": [
+      {
+        "file": "ad27c6ce80a7b4dca488f54be0dde75d865bdb43a3b94c8d51bcc241e6bf2508.jpg",
+        "mode": "portrait_feathered",
+        "badge": "봉준 ♥ 신원\n2022.03.05"
+      },
+      {
+        "file": "0dcb6fc23c721d2969a694bef51ef0233a2148c56f93313abdaca50869e5b9cd.jpg",
+        "mode": "portrait_feathered",
+        "badge": "Radiant"
+      },
+      {
+        "file": "757f20e789aa3fa7720307884eedcd128ba7a64c662b185ba2b5617f78f06d05.jpg",
+        "mode": "fullbleed_crop",
+        "badge": ""
+      },
+      {
+        "file": "81fabd1481be21c8b41572f981b9a2e7ac7cb63791cf79ec553d9d09219a1bc2.jpg",
+        "mode": "portrait_feathered",
+        "badge": "My Love"
+      }
+    ],
+    "interior_2": [
+      {
+        "kind": "room",
+        "room": "room_gallery_triple.jpg",
+        "photos": [
+          "1c5ff696a7e25b0a8e480da40f3efa80e18c1b1b206bfcd006da993eeb4e8e8c.jpg",
+          "f211df72a21ee77ea2e71d1f315b15306a892d38483aaaa612964c42790bf10f.jpg",
+          "7cb082cff96014471815dc8f9a9ae44813ea856974b337b746fa77a241a95bfc.jpg"
+        ],
+        "zoom": [
+          1.04,
+          1.12
+        ],
+        "pan": [
+          -0.035,
+          0.035
+        ]
+      },
+      {
+        "kind": "room",
+        "room": "room_table_dual.jpg",
+        "photos": [
+          "e0dd99b1d30b2c799384077f006641fbf8d56580fad90ddfa2087deb1aa0fbf0.jpg",
+          "e37b066f00ebb2f53568710c8d8e2b6ba2de6c0f087403151bc25cb22efad04e.jpg"
+        ],
+        "zoom": [
+          1.03,
+          1.12
+        ],
+        "pan": [
+          0.025,
+          -0.025
+        ]
+      },
+      {
+        "kind": "room",
+        "room": "room_hero_upright.jpg",
+        "photos": [
+          "edbf219ca26f3689dea75e4bd2381851e99d2cf90425b9f9eb62bebc7a7772c3.jpg"
+        ],
+        "zoom": [
+          1.01,
+          1.12
+        ],
+        "pan": [
+          0,
+          0
+        ]
+      },
+      {
+        "kind": "diptych",
+        "photos": [
+          "6312600cb5304c1d1646a8bf1c5b7c5245fadcb99b488c2f951b7c6753d86cf2.jpg",
+          "e97a0fccddb18f0da5903eb2979019387d4d138058784dca82cd27f88f13f724.jpg"
+        ],
+        "zoom": [
+          1,
+          1.09
+        ],
+        "pan": [
+          -0.02,
+          0.02
+        ]
+      }
+    ]
+  }
+}

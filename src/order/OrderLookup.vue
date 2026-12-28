@@ -17,18 +17,27 @@ async function lookup() {
   matches.value = []
   sending.value = true
   try {
-    const response = await fetch('/api/orders/lookup', {
+    const payload = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ordererName: ordererName.value.trim(), phone: phone.value.trim() }),
-    })
-    const body = await response.json().catch(() => null)
-    if (!response.ok || !body?.statusPath) throw new Error(body?.error || '주문자 이름과 휴대폰 번호가 일치하는 주문을 찾지 못했습니다.')
-    if (body.matches?.length > 1) {
-      matches.value = body.matches
+    }
+    const [invitationResponse, photoResponse] = await Promise.all([
+      fetch('/api/orders/lookup', payload),
+      fetch('/api/photo-video/lookup', payload),
+    ])
+    const invitation = await invitationResponse.json().catch(() => null)
+    const photo = await photoResponse.json().catch(() => null)
+    const found = [
+      ...(invitationResponse.ok ? invitation.matches || [] : []),
+      ...(photoResponse.ok ? photo.matches || [] : []),
+    ]
+    if (!found.length) throw new Error(invitation?.error || photo?.error || '주문자 이름과 휴대폰 번호가 일치하는 주문을 찾지 못했습니다.')
+    if (found.length > 1) {
+      matches.value = found
       return
     }
-    location.assign(body.statusPath)
+    location.assign(found[0].statusPath)
   } catch (cause) {
     error.value = cause.message
   } finally {
@@ -41,8 +50,8 @@ async function lookup() {
   <div class="order-page">
     <div class="order-wrap">
       <header>
-        <a href="/order">무비데이</a>
-        <a href="/order">청첩장 신청</a>
+        <a href="/">무비데이</a>
+        <a href="/">상품 선택</a>
       </header>
       <h1>신청 내역 찾기</h1>
       <p class="order-lead">신청할 때 남긴 주문자 이름과 휴대폰 번호가 맞으면 진행 화면으로 이동합니다. 맞지 않으면 같은 안내만 나옵니다.</p>
@@ -56,7 +65,7 @@ async function lookup() {
         <h2>같은 이름과 번호로 찾은 주문</h2>
         <p class="order-note">가장 최근 신청이 위에 있습니다.</p>
         <p v-for="item in matches" :key="item.statusPath">
-          <a :href="item.statusPath">{{ item.groom }} · {{ item.bride }} · {{ item.weddingDate }}</a>
+          <a :href="item.statusPath">{{ item.productLabel || '애니메이션 청첩장' }} · {{ item.groom }} · {{ item.bride }} · {{ item.weddingDate }}</a>
         </p>
       </section>
       <p class="order-note">신청 직후 받은 진행 주소가 있으면 그 주소가 더 빠릅니다. 메일 발송이 설정된 경우 주문번호와 진행 주소가 이메일로도 갑니다.</p>

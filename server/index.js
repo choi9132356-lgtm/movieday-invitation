@@ -48,7 +48,7 @@ async function staticPage(req, res) {
     return res.end()
   }
   const route = resolvePublicPath(path)
-  const orderPage = path.replace(/\/$/, '') === '/order' || path === '/'
+  const orderPage = path.replace(/\/$/, '') === '/order' || path === '/' || path.replace(/\/$/, '') === '/order/photo'
   if (orderPage && ['GET', 'HEAD'].includes(req.method)) {
     const template = await readFile(resolve(root, 'index.html'), 'utf8')
     const html = orderPreviewHtml(template)
