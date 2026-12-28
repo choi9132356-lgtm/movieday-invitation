@@ -34,11 +34,12 @@ if (returnToken && /^[a-f0-9]{32}$/.test(returnToken)) {
   })
 } else if (path === '/') {
   location.replace('/order')
-} else if (path === '/sample') {
+} else if (path === '/sample' || path === '/sample/theater') {
   const design = new URLSearchParams(location.search).get('design')
-  fetch('/api/sample-invitation').then(async response => {
+  const theaterSample = path === '/sample/theater' || new URLSearchParams(location.search).get('theme') === 'theater'
+  fetch(theaterSample ? '/api/sample-invitation?theme=theater' : '/api/sample-invitation').then(async response => {
     if (!response.ok) return undefined
-    return { ...invitationFromDraft(await response.json(), file => '/api/media/' + file.id), isSample: true }
+    return { ...invitationFromDraft(await response.json(), file => '/api/media/' + file.id), isSample: true, theme: theaterSample ? 'theater' : 'storybook' }
   }).catch(() => undefined).then(details => createApp(App, { details, invitationId: 'home', design }).mount('#app'))
 } else if (location.protocol === 'file:') {
   createApp(App, { preview: true }).mount('#app')

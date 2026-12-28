@@ -55,6 +55,7 @@ export function invitationRoutes({ directory, password, renderInvitationPage, dr
   const driveClient = drive === undefined ? driveFromEnv() : drive
   db.exec(`
     CREATE TABLE IF NOT EXISTS deleted_invitations (id TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `)
   db.prepare(`UPDATE invitations SET
     draft = CASE WHEN json_type(draft, '$.design') IS NULL OR json_type(draft, '$.design') = 'null'
@@ -66,6 +67,18 @@ export function invitationRoutes({ directory, password, renderInvitationPage, dr
   `).run(defaultInvitationDesign, defaultInvitationDesign)
   const secret = password && hash(`admin:${password}`)
   const record = db.prepare('SELECT draft, published FROM invitations WHERE id = ?')
+  function theaterSampleId() {
+    return db.prepare(`SELECT value FROM settings WHERE key = 'theater_sample_id'`).get()?.value || ''
+  }
+  function theaterSamplePlaceholder() {
+    return {
+      theme: 'theater',
+      groom: '김민수', bride: '이지혜', date: '2026-12-23', time: '11:30',
+      venue: '메이 가든 웨딩홀', hall: '3층 그랜드볼룸',
+      address: '', greeting: '서로의 가장 다정한 사람이 되어\n앞으로의 모든 계절을 함께하려 합니다.',
+      photos: [], accounts: null, design: 'burgundy',
+    }
+  }
   const guestbook = guestbookRoutes(db, record, idPattern, json)
   const orders = orderRoutes({ db, json, sameSite, databasePath, sendRange, drive: driveClient })
   const gmail = createGmailRoutes({ json, sameSite, transport: activeTransport })
@@ -324,9 +337,29 @@ export function invitationRoutes({ directory, password, renderInvitationPage, dr
       return renderInvitationPage(req, res, id, JSON.parse(record.get(id)?.published ?? null))
     }
     if (req.method === 'GET' && path === '/api/sample-invitation') {
+      const theme = new URL(req.url, 'http://localhost').searchParams.get('theme')
+      if (theme === 'theater') {
+        const theaterId = theaterSampleId()
+        const data = theaterId ? JSON.parse(record.get(theaterId)?.published ?? null) : null
+        if (!data) return json(res, 200, theaterSamplePlaceholder())
+        return json(res, 200, { ...publicInvitation(data), accounts: null, theme: 'theater' })
+      }
       const data = JSON.parse(record.get(sampleInvitationId)?.published ?? null)
       if (!data) return json(res, 404, null)
       return json(res, 200, { ...publicInvitation(data), accounts: null })
+    }
+    if (path === '/api/admin/theater-sample' && ['GET', 'PUT'].includes(req.method)) {
+      if (req.method === 'GET') return json(res, 200, { invitationId: theaterSampleId() })
+      const chunks = []
+      for await (const chunk of req) chunks.push(chunk)
+      const input = JSON.parse(Buffer.concat(chunks).toString() || '{}')
+      const invitationId = typeof input.invitationId === 'string' ? input.invitationId : ''
+      if (!new RegExp(`^${idPattern}$`).test(invitationId) || !record.get(invitationId)?.published) {
+        return json(res, 400, { error: '공개된 청첩장을 지정해 주세요.' })
+      }
+      db.prepare(`INSERT INTO settings (key, value) VALUES ('theater_sample_id', ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(invitationId)
+      return json(res, 200, { invitationId })
     }
     const published = publicPath.exec(path)
     if (req.method === 'GET' && published) {

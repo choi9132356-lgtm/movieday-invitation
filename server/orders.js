@@ -185,7 +185,8 @@ async function formFrom(req, limit) {
   return new Response(body, { headers: { 'Content-Type': req.headers['content-type'] || '' } }).formData()
 }
 
-export function statusLetter({ groom, bride, number, statusUrl, bank, priceLabel, card }) {
+export function statusLetter({ groom, bride, number, statusUrl, bank, priceLabel, card, theme }) {
+  const theater = theme === 'theater'
   const payment = card ? '신용카드 결제 금액 ' + priceLabel + '\n아래 진행 화면에서 결제를 완료해 주세요.' : bank?.configured
     ? ['입금 계좌', bank.name, bank.account, bank.holder, '금액 ' + priceLabel, '입금 메모 ' + number].join('\n')
     : '입금 계좌는 진행 화면에서 안내됩니다.'
@@ -199,17 +200,18 @@ export function statusLetter({ groom, bride, number, statusUrl, bank, priceLabel
       '',
       payment,
       '',
-      '진행 상황과 시안 선택은 아래 주소에서만 확인할 수 있습니다. 다른 분에게는 보내지 마세요.',
+      theater ? '진행 상황은 아래 주소에서만 확인할 수 있습니다. 다른 분에게는 보내지 마세요.' : '진행 상황과 시안 선택은 아래 주소에서만 확인할 수 있습니다. 다른 분에게는 보내지 마세요.',
       statusUrl,
       '',
-      productionTimeNotice,
+      theater ? '청첩장은 결제 확인 후 24시간 이내에 완성됩니다.' : productionTimeNotice,
       '',
       '무비데이스튜디오',
     ].join('\n'),
   }
 }
 
-export function paymentReceivedLetter({ groom, bride, number, statusUrl, priceLabel }) {
+export function paymentReceivedLetter({ groom, bride, number, statusUrl, priceLabel, theme }) {
+  const theater = theme === 'theater'
   return {
     subject: number + ' 청첩장 주문 접수가 완료되었습니다',
     text: [
@@ -219,9 +221,9 @@ export function paymentReceivedLetter({ groom, bride, number, statusUrl, priceLa
       '주문번호 ' + number,
       '',
       '신용카드 결제가 확인되었습니다. 금액 ' + priceLabel,
-      '이제 캐릭터 시안 2장을 준비합니다. 시안이 준비되면 아래 진행 화면과 이메일로 안내드립니다.',
+      theater ? '이제 극장 청첩장 제작을 시작합니다. 완성되면 아래 진행 화면과 이메일로 안내드립니다.' : '이제 캐릭터 시안 2장을 준비합니다. 시안이 준비되면 아래 진행 화면과 이메일로 안내드립니다.',
       '',
-      '진행 상황과 시안 선택은 아래 주소에서만 확인할 수 있습니다. 다른 분에게는 보내지 마세요.',
+      theater ? '진행 상황은 아래 주소에서만 확인할 수 있습니다. 다른 분에게는 보내지 마세요.' : '진행 상황과 시안 선택은 아래 주소에서만 확인할 수 있습니다. 다른 분에게는 보내지 마세요.',
       statusUrl,
       '',
       productionTimeNotice,
@@ -423,6 +425,8 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
         name: file.name, type: file.type, size: file.size, position: file.position,
       })),
       profiles: JSON.parse(order.payload).profiles || null,
+      theme: orderTheme(order),
+      themeLabel: orderTheme(order) === 'theater' ? '극장 청첩장' : '동화책 청첩장',
       webhookLog: webhookRows.all(order.id).map(row => {
         let detail = {}
         try { detail = JSON.parse(row.detail || '{}') } catch { detail = {} }
@@ -540,7 +544,9 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     const input = JSON.parse(String(form.get('details') || ''))
     const design = input.design ?? defaultInvitationDesign
     if (!isInvitationDesign(design)) throw new OrderError(400, '청첩장 디자인을 확인해 주세요.')
-    const payload = { design }
+    const theme = input.theme === undefined || input.theme === null || input.theme === '' ? 'storybook' : input.theme
+    if (theme !== 'storybook' && theme !== 'theater') throw new OrderError(400, '청첩장 테마를 확인해 주세요.')
+    const payload = { design, theme }
     if (input.paymentMethod === 'card') {
       if (paymentConfig()?.type !== 'LIVE') throw new OrderError(409, '현재 신용카드 주문을 받을 수 없습니다.')
       payload.cardId = 'mdi' + randomBytes(16).toString('hex')
@@ -629,12 +635,12 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     recorded.push(Date.now())
     successes.set(ip, recorded)
     const bank = payload.cardId ? { configured: false } : bankInstructions()
-    deliverWebhook(id, { event: 'order.created', orderId: id, number, createdAt: now })
+    deliverWebhook(id, { event: 'order.created', orderId: id, number, createdAt: now, theme })
     rememberSheet(readOrder.get(id), req)
     const statusPath = '/order/s/' + accessToken
     void sendOrderMail(req, payload.email, statusLetter({
       groom: payload.groom, bride: payload.bride, number, statusUrl: originFor(req, statusPath),
-      card: Boolean(payload.cardId), bank, priceLabel: formatKrw(amount),
+      card: Boolean(payload.cardId), bank, priceLabel: formatKrw(amount), theme: payload.theme,
     }), id)
     json(res, 201, {
       number,
@@ -706,7 +712,8 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
       }
       return
     }
-    const body = JSON.stringify(payload)
+    const order = readOrder.get(orderId)
+    const body = JSON.stringify({ ...payload, theme: order ? orderTheme(order) : (payload.theme || 'storybook') })
     const signature = signOrderWebhook(body, secret)
     void (async () => {
       let error = ''
@@ -787,22 +794,36 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
       const note = input?.note ?? ''
       if (typeof note !== 'string' || note.length > 500) throw new OrderError(400, '메모는 500자까지 입력할 수 있습니다.')
       const now = Date.now()
-      const revisionCount = status === 'revision_requested' && order.status !== 'revision_requested'
+      const theaterStart = orderTheme(order) === 'theater' && order.status === 'awaiting_payment' && status === 'payment_confirmed'
+      const nextStatus = theaterStart ? 'producing' : status
+      if (orderTheme(order) === 'theater' && ['generating_drafts', 'awaiting_selection'].includes(nextStatus)) {
+        throw new OrderError(409, '극장 청첩장은 시안 단계가 없습니다.')
+      }
+      const revisionCount = nextStatus === 'revision_requested' && order.status !== 'revision_requested'
         ? order.revision_count + 1 : order.revision_count
-      const filesPurgeAt = (status === 'completed' || status === 'cancelled') && !order.files_purge_at
+      const filesPurgeAt = (nextStatus === 'completed' || nextStatus === 'cancelled') && !order.files_purge_at
         ? now + fileRetentionMs : order.files_purge_at
-      const failureNote = status === 'failed' ? note.trim().slice(0, 500) : ''
-      updateStatus.run(status, revisionCount, filesPurgeAt, failureNote, now, id)
-      insertEvent.run(id, 'status', JSON.stringify({ from: order.status, to: status, note: note.trim() }), now)
-      if (order.status !== status && statusWebhookTargets.has(status)) {
+      const failureNote = nextStatus === 'failed' ? note.trim().slice(0, 500) : ''
+      updateStatus.run(nextStatus, revisionCount, filesPurgeAt, failureNote, now, id)
+      insertEvent.run(id, 'status', JSON.stringify({ from: order.status, to: nextStatus, note: note.trim() }), now)
+      if (theaterStart) {
         deliverWebhook(id, {
-          event: status,
+          event: 'theater_production_requested',
           orderId: id,
           from: order.status,
-          to: status,
+          to: 'producing',
           changedAt: now,
-          ...(status === 'payment_confirmed' ? { source: changeSource(req) } : {}),
-          ...(status === 'revision_requested' && note.trim() ? { note: note.trim().slice(0, 300) } : {}),
+          source: changeSource(req),
+        }, { required: true })
+      } else if (order.status !== nextStatus && statusWebhookTargets.has(nextStatus)) {
+        deliverWebhook(id, {
+          event: nextStatus,
+          orderId: id,
+          from: order.status,
+          to: nextStatus,
+          changedAt: now,
+          ...(nextStatus === 'payment_confirmed' ? { source: changeSource(req) } : {}),
+          ...(nextStatus === 'revision_requested' && note.trim() ? { note: note.trim().slice(0, 300) } : {}),
         }, { required: true })
       }
       rememberSheet(readOrder.get(id), req)
@@ -1032,6 +1053,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     const draft = {
       id: invitationId,
       design: payload.design ?? defaultInvitationDesign,
+      theme: payload.theme === 'theater' ? 'theater' : 'storybook',
       updatedAt: now,
       groom: payload.groom,
       bride: payload.bride,
@@ -1083,6 +1105,10 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     }
     clearStaged(staged)
     json(res, 201, { invitationId, existed: false })
+  }
+
+  function orderTheme(order) {
+    return parsedPayload(order).theme === 'theater' ? 'theater' : 'storybook'
   }
 
   function parsedPayload(order) {
@@ -1291,7 +1317,10 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
       number: order.number,
       status: order.status,
       statusLabel: statusLabel(order.status),
-      hint: statusHint[order.status] || '',
+      hint: orderTheme(order) === 'theater' && order.status === 'producing'
+        ? '사진으로 극장 청첩장과 영상을 만들고 있습니다.'
+        : statusHint[order.status] || '',
+      theme: orderTheme(order),
       draftEmailEnabled: canSendMail(),
       groom: order.groom,
       bride: order.bride,
@@ -1352,6 +1381,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
   async function uploadCharacterDraft(req, res, id) {
     if (!sameSite(req)) throw new OrderError(403, '관리자 화면에서 올려 주세요.')
     const order = requireOrder(id)
+    if (orderTheme(order) === 'theater') throw new OrderError(409, '극장 청첩장은 시안을 올리지 않습니다.')
     const form = await formFrom(req, generatedImageBytes + 1024 * 1024)
     const entry = form.get('file')
     if (!entry || typeof entry === 'string' || !entry.size) throw new OrderError(400, '시안 이미지를 첨부해 주세요.')
@@ -1439,6 +1469,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     const draft = {
       id: invitationId,
       design: payload.design ?? defaultInvitationDesign,
+      theme: payload.theme === 'theater' ? 'theater' : 'storybook',
       updatedAt: now,
       groom: payload.groom,
       bride: payload.bride,
@@ -1544,10 +1575,13 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     catch { throw new OrderError(502, '결제 조회가 지연되고 있습니다. 다시 확인해 주세요.') }
     if (!paid) throw new OrderError(409, '승인이 확인되지 않았습니다. 카드 승인 문자를 받으셨다면 다시 결제하지 말고 결제 결과를 조회해 주세요.')
     const now = Date.now()
-    const event = { from: 'awaiting_payment', to: 'payment_confirmed', note: '이지페이 신용카드 ' + id }
+    const theater = orderTheme(order) === 'theater'
+    const event = { from: 'awaiting_payment', to: theater ? 'producing' : 'payment_confirmed', note: '이지페이 신용카드 ' + id }
     db.exec('BEGIN IMMEDIATE')
     try {
-      const changed = confirmCard.run(now, order.id).changes
+      const changed = theater
+        ? db.prepare("UPDATE orders SET status = 'producing', updated_at = ? WHERE id = ? AND status = 'awaiting_payment'").run(now, order.id).changes
+        : confirmCard.run(now, order.id).changes
       if (changed) {
         insertEvent.run(order.id, 'status', JSON.stringify(event), now)
         if (!paymentMailClaimed.get(order.id)) insertEvent.run(order.id, 'payment_mail', 'queued', now)
@@ -1558,8 +1592,11 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
       db.exec('ROLLBACK')
       throw error
     }
-    deliverWebhook(order.id, { event: event.to, orderId: order.id, from: event.from, to: event.to,
-      changedAt: now, source: 'portone' }, { required: true })
+    deliverWebhook(order.id, {
+      event: theater ? 'theater_production_requested' : event.to,
+      orderId: order.id, from: event.from, to: event.to,
+      changedAt: now, source: 'portone',
+    }, { required: true })
     const confirmed = readOrder.get(order.id)
     rememberSheet(confirmed, req)
     sendCardPaymentMail(req, confirmed)
@@ -1573,7 +1610,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
       sendOrderMail(req, order.email, paymentReceivedLetter({
         groom: order.groom, bride: order.bride, number: order.number,
         statusUrl: originFor(req, '/order/s/' + token),
-        priceLabel: formatKrw(order.amount),
+        priceLabel: formatKrw(order.amount), theme: orderTheme(order),
       }), order.id, { markDelivery: false })
     } catch (error) {
       const fields = mailFailureFields(error)

@@ -592,11 +592,12 @@ test('status changes notify the bot without personal data', async t => {
     assert.equal(item.signature, signOrderWebhook(item.body, 'status-secret'))
     assert.equal(item.hub, item.signature)
     const payload = JSON.parse(item.body)
-    const keys = ['changedAt', 'event', 'from', 'orderId', 'to']
+    const keys = ['changedAt', 'event', 'from', 'orderId', 'theme', 'to']
     if (status === 'payment_confirmed') keys.push('source')
     assert.deepEqual(Object.keys(payload).sort(), keys.sort())
     assert.equal(payload.event, status)
     if (status === 'payment_confirmed') assert.equal(payload.source, 'api')
+    assert.equal(payload.theme, 'storybook')
     assert.equal(payload.orderId, order.id)
     assert.equal(payload.to, status)
     assert.equal(payload.email, undefined)

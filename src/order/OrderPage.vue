@@ -2,7 +2,7 @@
 import CardPayment from './CardPayment.vue'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { accountSides, emptyAccounts } from '../accounts.js'
-import { animationEditLockedNotice, compileProfile, consentVersion, defaultGreeting, emptyProfileForm, productionTimeNotice, profileLimits } from '../order-shared.js'
+import { animationEditLockedNotice, compileProfile, consentVersion, defaultGreeting, emptyProfileForm, invitationThemes, productionTimeNotice, profileLimits } from '../order-shared.js'
 import { weddingTime } from '../wedding-date.js'
 import BusinessFooter from './BusinessFooter.vue'
 import ContactBlock from './ContactBlock.vue'
@@ -14,7 +14,7 @@ const people = [
   { key: 'bride', label: '신부' },
 ]
 const form = reactive({
-  design: '', paymentMethod: 'bank',
+  theme: 'storybook', design: '', paymentMethod: 'bank',
   profiles: { groom: emptyProfileForm(), bride: emptyProfileForm() },
   date: '', time: '', venue: '', hall: '', address: '',
   subway: '', bus: '', parking: '', meal: '',
@@ -214,9 +214,9 @@ async function sendOrder() {
   sending.value = true
   try {
     const payload = new FormData()
-    const { terms, privacy, refund, accounts, design, date, time, venue, hall, address, subway, bus, parking, meal, greeting, ordererName, email, phone } = form
+    const { terms, privacy, refund, accounts, theme, design, date, time, venue, hall, address, subway, bus, parking, meal, greeting, ordererName, email, phone } = form
     payload.set('details', JSON.stringify({
-      paymentMethod: form.paymentMethod, design, profiles, date, time, venue, hall, address, subway, bus, parking, meal, greeting, ordererName, email, phone, accounts,
+      paymentMethod: form.paymentMethod, theme, design, profiles, date, time, venue, hall, address, subway, bus, parking, meal, greeting, ordererName, email, phone, accounts,
       consents: { terms, privacy, refund, version: consentVersion },
     }))
     const groups = [
@@ -256,18 +256,19 @@ async function sendOrder() {
       <header>
         <a href="/order">무비데이</a>
         <nav class="order-nav">
-          <a href="/sample">완성 예시</a>
+          <a href="/sample">동화책 샘플</a>
+          <a href="/sample?theme=theater">극장 샘플</a>
           <a href="/order/lookup">주문 찾기</a>
         </nav>
       </header>
       <template v-if="result">
         <div class="order-progress">
           <h1>신청 완료 · 입금 대기</h1>
-          <p v-if="result.bank?.configured">아래 계좌로 {{ result.priceLabel }}을 입금해 주세요. 입금 메모에는 주문번호를 적어 주세요. 무비데이가 입금을 확인하면 시안 2장을 준비합니다. 시안이 준비되면 ‘내 주문 진행 확인’에서 마음에 드는 시안 1장을 골라 주세요.</p>
-          <p v-else>입금 계좌 안내를 기다려 주세요. 무비데이가 입금을 확인하면 시안 2장을 준비합니다.</p>
-          <p v-if="result.draftEmailEnabled">시안이 준비되면 이메일로도 알려드려요.</p>
+          <p v-if="result.bank?.configured">아래 계좌로 {{ result.priceLabel }}을 입금해 주세요. 입금 메모에는 주문번호를 적어 주세요. <template v-if="form.theme === 'theater'">무비데이가 입금을 확인하면 바로 제작을 시작합니다.</template><template v-else>무비데이가 입금을 확인하면 시안 2장을 준비합니다. 시안이 준비되면 ‘내 주문 진행 확인’에서 마음에 드는 시안 1장을 골라 주세요.</template></p>
+          <p v-else>입금 계좌 안내를 기다려 주세요. {{ form.theme === 'theater' ? '무비데이가 입금을 확인하면 바로 제작을 시작합니다.' : '무비데이가 입금을 확인하면 시안 2장을 준비합니다.' }}</p>
+          <p v-if="result.draftEmailEnabled && form.theme !== 'theater'">시안이 준비되면 이메일로도 알려드려요.</p>
         </div>
-        <p class="order-note">{{ productionTimeNotice }}</p>
+        <p class="order-note">{{ form.theme === 'theater' ? '청첩장은 결제 확인 후 24시간 이내에 완성됩니다.' : productionTimeNotice }}</p>
         <section class="order-result" aria-labelledby="order-number-title">
           <h2 id="order-number-title">주문번호</h2>
           <p><strong>{{ result.number }}</strong></p>
@@ -292,10 +293,10 @@ async function sendOrder() {
           <li class="current">내용 입력</li>
           <li>내용 확인</li>
           <li>결제</li>
-          <li>시안 선택</li>
+          <li v-if="form.theme !== 'theater'">시안 선택</li>
           <li>완성</li>
         </ol>
-        <p class="order-price">결제가 확인되면 시안 2장 중 하나를 고르고, 그 시안으로 청첩장과 초대 영상이 만들어집니다. 이름, 예식 일시, 예식장은 영상·자막·내레이션에 입력한 그대로 들어갑니다. 신청 후 입력 실수는 고칠 수 없고, 저희 실수로 잘못 나온 경우에만 다시 만듭니다. {{ productionTimeNotice }}</p>
+        <p class="order-price"><template v-if="form.theme === 'theater'">결제가 확인되면 올려 주신 사진으로 극장 청첩장과 초대 영상이 바로 만들어집니다.</template><template v-else>결제가 확인되면 시안 2장 중 하나를 고르고, 그 시안으로 청첩장과 초대 영상이 만들어집니다.</template> 이름, 예식 일시, 예식장은 영상·자막·내레이션에 입력한 그대로 들어갑니다. 신청 후 입력 실수는 고칠 수 없고, 저희 실수로 잘못 나온 경우에만 다시 만듭니다. {{ form.theme === 'theater' ? '청첩장은 결제 확인 후 24시간 이내에 완성됩니다.' : productionTimeNotice }}</p>
         <p class="order-lock-notice" role="note">{{ animationEditLockedNotice }} 갤러리 사진, 인사말, 계좌, 주소와 오시는 길 안내는 완성 뒤에도 수정할 수 있습니다.</p>
         <p v-if="closed" class="order-error" role="status">오늘은 신청이 마감되었습니다. 내일 다시 신청해 주세요.</p>
         <p v-if="error" class="order-error" role="alert">{{ error }}</p>
@@ -303,6 +304,20 @@ async function sendOrder() {
         <div class="section-tools">
           <button type="button" @click="toggleSections">{{ allOpen ? '전체 접기' : '전체 펼치기' }}</button>
         </div>
+        <fieldset :disabled="sending || closed" aria-labelledby="theme-section">
+          <details class="order-section" open @toggle="updateSections">
+            <summary id="theme-section" class="order-section-title">테마 선택</summary>
+            <div class="order-themes">
+              <label v-for="theme in invitationThemes" :key="theme.id" class="order-theme">
+                <input v-model="form.theme" type="radio" name="theme" :value="theme.id" required>
+                <strong>{{ theme.name }}</strong>
+                <span>{{ theme.summary }}</span>
+                <a :href="theme.id === 'theater' ? '/sample?theme=theater' : '/sample'" target="_blank" rel="noopener">샘플 보기</a>
+              </label>
+            </div>
+          </details>
+        </fieldset>
+
         <fieldset :disabled="sending || closed" aria-labelledby="design-section">
           <details class="order-section" open @toggle="updateSections">
             <summary id="design-section" class="order-section-title">모바일 청첩장 상품 선택</summary>

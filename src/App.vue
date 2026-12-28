@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import QRCode from 'qrcode'
 import Guestbook from './Guestbook.vue'
 import CoupleEdit from './CoupleEdit.vue'
@@ -54,6 +54,8 @@ const portraits = {
   신부: invitation.bridePortrait || '/storybook/bride-portrait.jpg',
 }
 const coverFailed = ref(false)
+const theater = invitation.theme === 'theater'
+const showStarted = ref(false)
 const holdHeavyMedia = ref(typeof document !== 'undefined' && document.documentElement.classList.contains('sb-locked') && !window.__sbMainMedia)
 function releaseHeavyMedia() {
   holdHeavyMedia.value = false
@@ -138,6 +140,22 @@ onUnmounted(() => {
   clearInterval(clock)
   clearTimeout(statusTimer)
 })
+
+async function startShow() {
+  showStarted.value = true
+  await nextTick()
+  const player = videoPlayer.value
+  if (!player) return
+  player.muted = false
+  player.playsInline = true
+  try {
+    await player.play()
+    videoStarted.value = true
+  } catch {
+    announce('영상 아래의 재생 버튼을 눌러 주세요.')
+  }
+  document.getElementById('film')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
 
 async function playInvitation() {
   try {
@@ -228,6 +246,10 @@ function navigateSection(event) {
 </script>
 
 <template>
+  <div v-if="theater && !showStarted" class="theater-start">
+    <img v-if="coverImage" :src="coverImage" alt="">
+    <button type="button" @click="startShow">▶ 상영 시작</button>
+  </div>
   <header class="site-header" :data-design="design" @click="navigateSection">
     <a class="wordmark" href="#cover" :aria-label="couple.groom + ' · ' + couple.bride + ' 청첩장 첫 화면'">
       <span>{{ couple.groom }} ♥ {{ couple.bride }}</span>

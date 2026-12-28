@@ -8,6 +8,7 @@ import './admin.css'
 const orders = ref([])
 const statuses = ref(orderStatuses)
 const filter = ref('')
+const themeFilter = ref('')
 const selectedId = ref('')
 const message = ref('')
 const mailDraft = ref(null)
@@ -19,7 +20,7 @@ const uploadFile = ref(null)
 const note = ref('')
 
 const selected = computed(() => orders.value.find(order => order.id === selectedId.value) || null)
-const visible = computed(() => filter.value ? orders.value.filter(order => order.status === filter.value) : orders.value)
+const visible = computed(() => orders.value.filter(order => (!filter.value || order.status === filter.value) && (!themeFilter.value || (order.theme || 'storybook') === themeFilter.value)))
 const uploadRoles = computed(() => [...generatedImageRoles, ...generatedVideoRoles].map(id => ({ id, label: roleLabels[id] || id })))
 
 onMounted(() => {
@@ -277,15 +278,20 @@ async function copyText(text) {
           <button type="button" :aria-pressed="filter === ''" @click="filter = ''">전체</button>
           <button v-for="status in statuses" :key="status.id" type="button" :aria-pressed="filter === status.id" @click="filter = status.id">{{ status.label }}</button>
         </div>
+        <div class="order-filters">
+          <button type="button" :aria-pressed="themeFilter === ''" @click="themeFilter = ''">모든 테마</button>
+          <button type="button" :aria-pressed="themeFilter === 'storybook'" @click="themeFilter = 'storybook'">동화책</button>
+          <button type="button" :aria-pressed="themeFilter === 'theater'" @click="themeFilter = 'theater'">극장</button>
+        </div>
         <p v-if="!visible.length">주문이 없습니다.</p>
         <button v-for="order in visible" :key="order.id" type="button" class="admin-draft" :aria-pressed="order.id === selectedId" @click="selectedId = order.id; mailDraft = null">
           {{ order.number }}
-          <small>{{ order.groom }} · {{ order.bride }} · {{ order.statusLabel }}</small>
+          <small>{{ order.groom }} · {{ order.bride }} · {{ order.themeLabel || '동화책 청첩장' }} · {{ order.statusLabel }}</small>
         </button>
       </aside>
       <main v-if="selected" class="admin-main">
         <h1>{{ selected.number }}</h1>
-        <p class="admin-note">{{ selected.groom }} · {{ selected.bride }} · {{ selected.weddingDate }} {{ selected.payload.time }} · {{ selected.priceLabel }} · {{ selected.payload.cardId ? "신용카드" : "계좌이체" }}</p>
+        <p class="admin-note">{{ selected.groom }} · {{ selected.bride }} · {{ selected.weddingDate }} {{ selected.payload.time }} · {{ selected.priceLabel }} · {{ selected.themeLabel || '동화책 청첩장' }} · {{ selected.payload.cardId ? "신용카드" : "계좌이체" }}</p>
         <p v-if="!bank?.configured" class="admin-note">입금 계좌 환경변수가 비어 있습니다. 고객 화면에는 계좌 대신 안내 대기 문구가 나갑니다.</p>
         <p v-else class="admin-note">안내 계좌 {{ bank.name }} {{ bank.account }} {{ bank.holder }}</p>
         <p v-if="selected.revisionCount > 0" class="admin-note">수정 상태로 바뀐 횟수 {{ selected.revisionCount }}회. 고객 화면에서는 수정 신청을 받지 않습니다.</p>
