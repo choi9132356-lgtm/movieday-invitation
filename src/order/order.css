@@ -227,6 +227,7 @@
 .order-theme:has(input:checked) { border-color: #243830; box-shadow: 0 0 0 1px #243830; }
 .order-theme strong { font-size: 1rem; }
 .order-theme span { color: #4f4943; font-size: .88rem; }
+.order-theme .order-theme-price { color: #1c1917; font-size: 1rem; font-weight: 700; }
 .order-designs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

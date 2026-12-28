@@ -119,3 +119,48 @@ test('theater orders skip drafts and the default sample stays on the storybook i
     assert.equal(storybook.status, 404)
   }
 })
+
+test('theme prices come from the server and ignore a client amount', async t => {
+  resetOrderLimits()
+  const previous = {
+    ORDER_PRICE_KRW: process.env.ORDER_PRICE_KRW,
+    ORDER_PRICE_THEATER_KRW: process.env.ORDER_PRICE_THEATER_KRW,
+    ORDER_BANK_NAME: process.env.ORDER_BANK_NAME,
+    ORDER_ACCOUNT_NUMBER: process.env.ORDER_ACCOUNT_NUMBER,
+    ORDER_ACCOUNT_HOLDER: process.env.ORDER_ACCOUNT_HOLDER,
+  }
+  Object.assign(process.env, {
+    ORDER_PRICE_KRW: '10000',
+    ORDER_PRICE_THEATER_KRW: '15000',
+    ORDER_BANK_NAME: '테스트은행',
+    ORDER_ACCOUNT_NUMBER: '000-0000-0000',
+    ORDER_ACCOUNT_HOLDER: '무비데이',
+  })
+  const directory = await mkdtemp(join(tmpdir(), 'movieday-theme-price-'))
+  const route = invitationRoutes({ directory, password: 'test-pass' })
+  const server = createServer((req, res) => {
+    route(req, res, () => { res.writeHead(404); res.end() }).catch(() => { res.writeHead(500); res.end() })
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(async () => {
+    server.close()
+    route.close()
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+    await rm(directory, { recursive: true, force: true })
+  })
+  const base = 'http://127.0.0.1:' + server.address().port
+  const info = await (await fetch(base + '/api/order-info')).json()
+  assert.equal(info.themePrices.storybook.priceKrw, 10000)
+  assert.equal(info.themePrices.theater.priceKrw, 15000)
+  const created = await fetch(base + '/api/orders', {
+    method: 'POST',
+    body: orderForm({ theme: 'theater', amount: 10000 }),
+  })
+  assert.equal(created.status, 201)
+  const receipt = await created.json()
+  assert.equal(receipt.amount, 15000)
+  assert.equal(receipt.priceLabel, '15,000원')
+})

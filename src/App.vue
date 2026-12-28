@@ -55,7 +55,9 @@ const portraits = {
 }
 const coverFailed = ref(false)
 const theater = invitation.theme === 'theater'
+const theaterSample = theater && Boolean(invitation.isSample)
 const showStarted = ref(false)
+const soundOn = ref(false)
 const holdHeavyMedia = ref(typeof document !== 'undefined' && document.documentElement.classList.contains('sb-locked') && !window.__sbMainMedia)
 function releaseHeavyMedia() {
   holdHeavyMedia.value = false
@@ -132,6 +134,7 @@ onMounted(() => {
     if (visible) activeSection.value = visible.target.id
   }, { rootMargin: '-40% 0px -45% 0px', threshold: [0.15, 0.4, 0.7] })
   document.querySelectorAll('.page section[id]').forEach(section => sectionSpy.observe(section))
+  if (theaterSample) playMutedSample()
 })
 onUnmounted(() => {
   window.removeEventListener('sb-main-media', releaseHeavyMedia)
@@ -155,6 +158,38 @@ async function startShow() {
     announce('영상 아래의 재생 버튼을 눌러 주세요.')
   }
   document.getElementById('film')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+async function playMutedSample() {
+  await nextTick()
+  const player = videoPlayer.value
+  if (!player || soundOn.value) return
+  player.muted = true
+  player.defaultMuted = true
+  player.playsInline = true
+  try {
+    await player.play()
+    videoStarted.value = true
+  } catch {
+    videoStarted.value = false
+  }
+}
+
+async function enableSampleSound() {
+  const player = videoPlayer.value
+  if (!player) return
+  player.pause()
+  player.currentTime = 0
+  player.muted = false
+  player.defaultMuted = false
+  soundOn.value = true
+  try {
+    await player.play()
+    videoStarted.value = true
+  } catch {
+    soundOn.value = false
+    announce('영상 아래의 재생 버튼을 눌러 주세요.')
+  }
 }
 
 async function playInvitation() {
@@ -246,7 +281,7 @@ function navigateSection(event) {
 </script>
 
 <template>
-  <div v-if="theater && !showStarted" class="theater-start">
+  <div v-if="theater && !theaterSample && !showStarted" class="theater-start">
     <img v-if="coverImage" :src="coverImage" alt="">
     <button type="button" @click="startShow">▶ 상영 시작</button>
   </div>
@@ -284,11 +319,14 @@ function navigateSection(event) {
       <h2 id="video-title">영상으로 전하는 초대</h2>
       <div v-if="video.src && !videoFailed" class="video-frame">
         <video ref="videoPlayer" :src="holdHeavyMedia ? null : video.src" :poster="holdHeavyMedia ? null : (video.poster || undefined)"
-          controls playsinline preload="auto" @playing="videoStarted = true" @error="video.fallback && $event.currentTarget.src !== video.fallback ? ($event.currentTarget.src = video.fallback) : (videoFailed = true)">
+          :muted="theaterSample && !soundOn" :autoplay="theaterSample" controls playsinline preload="auto" @playing="videoStarted = true" @error="video.fallback && $event.currentTarget.src !== video.fallback ? ($event.currentTarget.src = video.fallback) : (videoFailed = true)">
           브라우저에서 영상 재생을 지원하지 않습니다.
         </video>
         <img v-if="!videoStarted" class="video-poster" :src="holdHeavyMedia ? null : (video.poster || coverImage)" alt="" fetchpriority="high" @error="mediaFallback($event, video.posterFallback || invitation.coverFallback)">
-        <button v-if="!videoStarted" type="button" class="video-play" @click="playInvitation">
+        <button v-if="theaterSample && !soundOn" type="button" class="video-play video-sound" @click="enableSampleSound">
+          <span>🔊 소리 켜기</span>
+        </button>
+        <button v-else-if="!videoStarted" type="button" class="video-play" @click="playInvitation">
           <span>초대 영상 보기</span>
         </button>
       </div>

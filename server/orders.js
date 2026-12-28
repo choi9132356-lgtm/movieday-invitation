@@ -59,10 +59,23 @@ function boundedInt(name, fallback, max) {
   return Number.isSafeInteger(value) && value <= max ? value : fallback
 }
 
-function orderPriceKrw() {
-  const amount = boundedInt('ORDER_PRICE_KRW', 10000, 10_000_000)
+function checkedPrice(amount) {
   if (!amount || amount === 1004) throw new OrderError(503, '판매 가격 설정을 확인해 주세요.')
   return amount
+}
+
+function orderPriceKrw(theme = 'storybook') {
+  const base = checkedPrice(boundedInt('ORDER_PRICE_KRW', 10000, 10_000_000))
+  const key = theme === 'theater' ? 'ORDER_PRICE_THEATER_KRW' : 'ORDER_PRICE_STORYBOOK_KRW'
+  if (!process.env[key]) return base
+  return checkedPrice(boundedInt(key, base, 10_000_000))
+}
+
+function themePrices() {
+  return Object.fromEntries(['storybook', 'theater'].map(theme => {
+    const priceKrw = orderPriceKrw(theme)
+    return [theme, { priceKrw, priceLabel: formatKrw(priceKrw) }]
+  }))
 }
 
 function dailyOrderCap() {
@@ -504,13 +517,15 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
 
   async function orderInfo(_req, res) {
     await sweep(Date.now())
-    const priceKrw = orderPriceKrw()
+    const prices = themePrices()
+    const priceKrw = prices.storybook.priceKrw
     const cap = dailyOrderCap()
     const used = countToday.get(seoulMidnight()).total
     json(res, 200, {
       cardMode: paymentConfig()?.type || null,
       priceKrw,
       priceLabel: formatKrw(priceKrw),
+      themePrices: prices,
       bankConfigured: bankInstructions().configured,
       dailyCap: cap,
       remainingToday: Math.max(0, cap - used),
@@ -603,7 +618,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     if (!groomFaces.length || !brideFaces.length) {
       throw new OrderError(400, '신랑과 신부 얼굴 사진을 각각 1장 이상 올려 주세요.')
     }
-    const amount = orderPriceKrw()
+    const amount = orderPriceKrw(payload.theme)
     const id = randomUUID()
     const accessToken = randomBytes(16).toString('hex')
     let number = ''
@@ -1552,7 +1567,8 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     const input = await readJson(req)
     if (config.type === 'TEST') {
       if (action !== 'start' || !isInvitationDesign(input?.design)) throw new OrderError(400, '청첩장 상품을 선택해 주세요.')
-      return json(res, 200, checkout(config, 'mdt' + randomBytes(16).toString('hex'), orderPriceKrw(), input.design))
+      const theme = input?.theme === 'theater' ? 'theater' : 'storybook'
+      return json(res, 200, checkout(config, 'mdt' + randomBytes(16).toString('hex'), orderPriceKrw(theme), input.design))
     }
     let order
     if (hook) {

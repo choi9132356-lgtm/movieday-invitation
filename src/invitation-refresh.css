@@ -99,6 +99,12 @@
   animation: mv-pulse 2.4s ease-in-out infinite;
 }
 .video-play span { text-shadow: 0 1px 8px rgb(0 0 0 / .6); }
+.page .video-sound {
+  padding: .75rem 1.15rem; border-radius: 999px; background: #8d1f2d; color: #fff8f2;
+  font-size: 1.05rem; font-weight: 750; box-shadow: 0 8px 22px rgb(0 0 0 / .35);
+}
+.page .video-sound::before { display: none; }
+.page .video-sound span { text-shadow: none; }
 .page .film .video-placeholder { background: rgb(255 255 255 / .08); color: #efe6d2; border-radius: 1rem; }
 
 /* ---------- buttons ---------- */
