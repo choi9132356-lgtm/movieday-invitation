@@ -3,7 +3,7 @@ import CardPayment from './CardPayment.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import BusinessFooter from './BusinessFooter.vue'
 import ContactBlock from './ContactBlock.vue'
-import { animationEditLockedNotice, directProductionTheme, productionTimeNotice, themeLabel } from '../order-shared.js'
+import { animationEditLockedNotice, productionTimeNotice, themeLabel } from '../order-shared.js'
 import './order.css'
 
 const token = location.pathname.replace(/\/+$/, '').split('/').pop()
@@ -16,18 +16,18 @@ const confirmBox = ref(null)
 const copied = ref('')
 let timer
 
-const directTheme = computed(() => directProductionTheme(order.value?.theme))
-const steps = computed(() => directTheme.value
+const legacyDraft = computed(() => order.value?.status === 'awaiting_selection')
+const steps = computed(() => legacyDraft.value
   ? [
     { id: 'apply', label: '신청' },
     { id: 'pay', label: '결제' },
+    { id: 'draft', label: '시안' },
     { id: 'make', label: '제작' },
     { id: 'done', label: '완성' },
   ]
   : [
     { id: 'apply', label: '신청' },
     { id: 'pay', label: '결제' },
-    { id: 'draft', label: '시안' },
     { id: 'make', label: '제작' },
     { id: 'done', label: '완성' },
   ])
@@ -35,21 +35,15 @@ const steps = computed(() => directTheme.value
 const stepIndex = computed(() => {
   const status = order.value?.status
   if (status === 'awaiting_payment') return 1
-  if (directTheme.value) {
-    if (status === 'producing' || status === 'revision_requested' || status === 'payment_confirmed') return 2
-    if (status === 'completed') return 3
-    return status === 'awaiting_payment' ? 1 : -1
-  }
-  if (status === 'payment_confirmed' || status === 'generating_drafts' || status === 'awaiting_selection') return 2
-  if (status === 'producing' || status === 'revision_requested') return 3
-  if (status === 'completed') return 4
+  if (legacyDraft.value) return 2
+  if (status === 'producing' || status === 'revision_requested' || status === 'payment_confirmed' || status === 'generating_drafts') return 2
+  if (status === 'completed') return 3
   return -1
 })
 
 const progress = computed(() => {
   const current = order.value
   if (!current) return null
-  const confirmed = current.card ? '결제' : '입금'
   switch (current.status) {
     case 'awaiting_payment':
       return current.card
@@ -59,14 +53,10 @@ const progress = computed(() => {
           : '입금 계좌 안내를 기다려 주세요.' }
     case 'payment_confirmed':
     case 'generating_drafts':
-      return { title: confirmed + ' 확인 · 시안 준비 중',
-        message: confirmed + '이 확인됐어요. 시안 2장이 준비되면 이 화면에서 하나를 골라 주세요.' }
+    case 'producing':
+      return { title: '제작 중', message: '올려 주신 사진으로 ' + themeLabel(current.theme) + '과 영상을 만들고 있어요. 완성된 링크는 이 화면에서 확인할 수 있어요.' }
     case 'awaiting_selection':
       return { title: '시안 선택 가능', message: '시안 2장이 준비됐어요. 아래에서 마음에 드는 시안 1장을 골라 주세요.' }
-    case 'producing':
-      return directProductionTheme(current.theme)
-        ? { title: '제작 중', message: '올려 주신 사진으로 ' + themeLabel(current.theme) + '과 영상을 만들고 있어요. 완성된 링크는 이 화면에서 확인할 수 있어요.' }
-        : { title: '시안 선택 완료 · 제작 중', message: '선택하신 시안으로 청첩장과 영상을 만들고 있어요. 완성된 링크는 이 화면에서 확인할 수 있어요.' }
     default:
       return { title: current.statusLabel, message: current.hint }
   }
@@ -148,10 +138,9 @@ async function choose() {
         <div class="order-progress" aria-live="polite">
           <h1>{{ progress.title }}</h1>
           <p>{{ progress.message }}</p>
-          <p v-if="!directTheme && order.draftEmailEnabled && ['payment_confirmed', 'generating_drafts'].includes(order.status)">시안이 준비되면 이메일로도 알려드려요.</p>
-          <p v-if="order.status === 'awaiting_payment'">{{ directTheme ? '결제 확인 후 바로 제작이 시작됩니다.' : '결제 확인 후 시안 2장이 준비되면 이 화면에서 하나를 골라 주세요.' }}</p>
+          <p v-if="order.status === 'awaiting_payment'">결제 확인 후 바로 제작이 시작됩니다.</p>
         </div>
-        <p v-if="stepIndex >= 0" class="order-note">{{ directTheme ? '청첩장은 결제 확인 후 24시간 이내에 완성됩니다.' : productionTimeNotice }}</p>
+        <p v-if="stepIndex >= 0" class="order-note">{{ productionTimeNotice }}</p>
         <ol v-if="stepIndex >= 0" class="order-steps" aria-label="진행 단계">
           <li v-for="(step, index) in steps" :key="step.id" :class="{ done: index < stepIndex, current: index === stepIndex }">{{ step.label }}</li>
         </ol>
@@ -164,7 +153,7 @@ async function choose() {
             <CardPayment v-if="order.card" :token="token" :price="order.priceLabel" @refresh="refresh" />
             <template v-else-if="order.bank?.configured">
               <p>은행 {{ order.bank.name }}<br>계좌 {{ order.bank.account }}<br>예금주 {{ order.bank.holder }}</p>
-              <p>입금 메모에 <strong>{{ order.memo }}</strong>를 적어 주세요. {{ directTheme ? '입금이 확인되면 바로 제작을 시작합니다.' : '입금이 확인되면 시안을 만들기 시작합니다.' }}</p>
+              <p>입금 메모에 <strong>{{ order.memo }}</strong>를 적어 주세요. 입금이 확인되면 바로 제작을 시작합니다.</p>
             </template>
             <p v-else>입금 계좌 안내를 준비하고 있습니다. 주문번호는 그대로 두시고 안내를 기다려 주세요.</p>
           </template>

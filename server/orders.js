@@ -199,8 +199,7 @@ async function formFrom(req, limit) {
   return new Response(body, { headers: { 'Content-Type': req.headers['content-type'] || '' } }).formData()
 }
 
-export function statusLetter({ groom, bride, number, statusUrl, bank, priceLabel, card, theme }) {
-  const theater = directProductionTheme(theme)
+export function statusLetter({ groom, bride, number, statusUrl, bank, priceLabel, card }) {
   const payment = card ? '신용카드 결제 금액 ' + priceLabel + '\n아래 진행 화면에서 결제를 완료해 주세요.' : bank?.configured
     ? ['입금 계좌', bank.name, bank.account, bank.holder, '금액 ' + priceLabel, '입금 메모 ' + number].join('\n')
     : '입금 계좌는 진행 화면에서 안내됩니다.'
@@ -214,10 +213,10 @@ export function statusLetter({ groom, bride, number, statusUrl, bank, priceLabel
       '',
       payment,
       '',
-      theater ? '진행 상황은 아래 주소에서만 확인할 수 있습니다. 다른 분에게는 보내지 마세요.' : '진행 상황과 시안 선택은 아래 주소에서만 확인할 수 있습니다. 다른 분에게는 보내지 마세요.',
+      '진행 상황은 아래 주소에서만 확인할 수 있습니다. 다른 분에게는 보내지 마세요.',
       statusUrl,
       '',
-      theater ? '청첩장은 결제 확인 후 24시간 이내에 완성됩니다.' : productionTimeNotice,
+      productionTimeNotice,
       '',
       '무비데이스튜디오',
     ].join('\n'),
@@ -225,7 +224,6 @@ export function statusLetter({ groom, bride, number, statusUrl, bank, priceLabel
 }
 
 export function paymentReceivedLetter({ groom, bride, number, statusUrl, priceLabel, theme }) {
-  const theater = directProductionTheme(theme)
   return {
     subject: number + ' 청첩장 주문 접수가 완료되었습니다',
     text: [
@@ -235,9 +233,9 @@ export function paymentReceivedLetter({ groom, bride, number, statusUrl, priceLa
       '주문번호 ' + number,
       '',
       '신용카드 결제가 확인되었습니다. 금액 ' + priceLabel,
-      theater ? '이제 ' + themeLabel(theme) + ' 제작을 시작합니다. 완성되면 아래 진행 화면과 이메일로 안내드립니다.' : '이제 캐릭터 시안 2장을 준비합니다. 시안이 준비되면 아래 진행 화면과 이메일로 안내드립니다.',
+      '이제 ' + themeLabel(theme) + ' 제작을 시작합니다. 완성되면 아래 진행 화면과 이메일로 안내드립니다.',
       '',
-      theater ? '진행 상황은 아래 주소에서만 확인할 수 있습니다. 다른 분에게는 보내지 마세요.' : '진행 상황과 시안 선택은 아래 주소에서만 확인할 수 있습니다. 다른 분에게는 보내지 마세요.',
+      '진행 상황은 아래 주소에서만 확인할 수 있습니다. 다른 분에게는 보내지 마세요.',
       statusUrl,
       '',
       productionTimeNotice,
@@ -1334,7 +1332,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
       number: order.number,
       status: order.status,
       statusLabel: statusLabel(order.status),
-      hint: directProductionTheme(orderTheme(order)) && order.status === 'producing'
+      hint: ['payment_confirmed', 'generating_drafts', 'producing'].includes(order.status)
         ? '사진으로 ' + themeLabel(orderTheme(order)) + '과 영상을 만들고 있습니다.'
         : statusHint[order.status] || '',
       theme: orderTheme(order),
@@ -1420,7 +1418,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
       if (replace) removeStoredFile(replace, id)
       insertFile.run(fileId, id, 'character-draft', safeName(entry.name), type, bytes, position, now)
       const count = filesFor.all(id).filter(file => file.role === 'character-draft').length
-      if (count >= 2 && ['payment_confirmed', 'generating_drafts'].includes(order.status)) {
+      if (count >= 2 && order.status === 'generating_drafts') {
         updateStatus.run('awaiting_selection', order.revision_count, order.files_purge_at, '', now, id)
         insertEvent.run(id, 'status', JSON.stringify({ from: order.status, to: 'awaiting_selection', note: '' }), now)
         movedToSelection = true
@@ -1463,7 +1461,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     if (!sameSite(req)) throw new OrderError(403, '관리자 화면에서 전달해 주세요.')
     const order = requireOrder(id)
     if (!['producing', 'revision_requested'].includes(order.status)) {
-      throw new OrderError(409, '고객이 시안을 고른 뒤의 제작 단계에서만 공개할 수 있습니다.')
+      throw new OrderError(409, '제작 단계에서만 공개할 수 있습니다.')
     }
     const payload = JSON.parse(order.payload)
     const cover = asset(id, 'cover', 'main')

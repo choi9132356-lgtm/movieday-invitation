@@ -1,7 +1,7 @@
 export const consentVersion = '2026-12-16.drive-2'
 
 export const invitationThemes = [
-  { id: 'storybook', name: '저택 청첩장', summary: '저택 앞에서 두 분이 하객을 초대합니다. 시안 2장 중 하나를 고른 뒤 제작합니다.', image: '/storybook/hero-mansion.jpg' },
+  { id: 'storybook', name: '저택 청첩장', summary: '저택 앞에서 두 분이 하객을 초대합니다. 시안 선택 없이 사진만 올리면 바로 제작돼요.', image: '/storybook/hero-mansion.jpg' },
   { id: 'theater', name: '극장 청첩장', summary: '필름 카운트다운 후 붉은 커튼을 열고 두 분이 무대에 등장해 하객을 초대하는 영화관 컨셉. 시안 선택 없이 사진만 올리면 바로 제작돼요.', image: '/theater/hero-theater.jpg' },
   { id: 'popup', name: '동화책 청첩장', summary: '서재 테이블 위 팝업북이 펼쳐지고 나무와 성이 솟아오른 뒤, 신랑신부 캐릭터가 책에서 올라와 초대합니다. 시안 선택 없이 사진만 올리면 바로 제작돼요.', image: '/popup/hero-popup.jpg' },
 ]
@@ -23,7 +23,7 @@ export function sampleHref(id) {
   return theme === 'storybook' ? '/sample' : '/sample?theme=' + theme
 }
 
-export const productionTimeNotice = '청첩장은 결제 확인 후 24시간 이내에 완성됩니다. 시간은 결제가 확인된 때부터 세고, 시안을 고르실 때까지 기다리던 시간은 포함하지 않습니다.'
+export const productionTimeNotice = '청첩장은 결제 확인 후 24시간 이내에 완성됩니다.'
 
 export const defaultGreeting = [
   '서로의 가장 다정한 사람이 되어',
@@ -45,11 +45,11 @@ export const orderStatuses = [
 ]
 
 export const statusHint = {
-  awaiting_payment: '결제가 확인되면 캐릭터 시안 제작이 시작됩니다.',
-  payment_confirmed: '결제가 확인되었습니다. 시안을 만들고 있습니다.',
-  generating_drafts: '캐릭터 시안 2장을 만들고 있습니다.',
+  awaiting_payment: '결제가 확인되면 올려 주신 사진으로 청첩장과 영상을 만들기 시작합니다.',
+  payment_confirmed: '결제가 확인되었습니다. 청첩장과 영상을 만들고 있습니다.',
+  generating_drafts: '청첩장과 영상을 만들고 있습니다.',
   awaiting_selection: '시안 2장 중 마음에 드는 하나를 골라 주세요.',
-  producing: '고르신 시안으로 청첩장과 영상을 만들고 있습니다.',
+  producing: '올려 주신 사진으로 청첩장과 영상을 만들고 있습니다.',
   completed: '청첩장이 준비되었습니다.',
   failed: '제작 중 문제가 생겼습니다. 아래 안내를 확인해 주세요.',
   revision_requested: '제작 결과를 다시 확인하고 있습니다.',

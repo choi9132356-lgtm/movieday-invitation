@@ -315,7 +315,7 @@ async function copyText(text) {
           <button type="button" class="admin-primary" :disabled="busy" @click="changeStatus">상태 저장</button>
         </div>
         <h2>제작 알림</h2>
-        <p class="admin-note">계좌이체만 직접 확인해 주세요. 카드 승인 확인은 자동입니다. 카드 환불은 포트원에서 별도로 처리해 주세요. 그 순간 봇에 알림이 가고, 이후 시안 선택과 공개는 자동입니다. 알림 실패는 여기 남습니다.</p>
+        <p class="admin-note">계좌이체만 직접 확인해 주세요. 카드 승인 확인은 자동입니다. 카드 환불은 포트원에서 별도로 처리해 주세요. 그 순간 봇에 알림이 가고, 이후 제작과 공개는 자동입니다. 알림 실패는 여기 남습니다.</p>
         <p v-if="!selected.webhookLog?.length" class="admin-note">아직 알림 기록이 없습니다.</p>
         <ul v-else class="order-webhook">
           <li v-for="(item, index) in selected.webhookLog" :key="index" :class="{ 'order-webhook-fail': !item.ok }">
