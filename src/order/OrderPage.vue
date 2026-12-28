@@ -254,7 +254,7 @@ async function sendOrder() {
   <div class="order-page">
     <div class="order-wrap">
       <header>
-        <a href="/order">무비데이</a>
+        <a href="/">무비데이</a>
         <nav class="order-nav">
           <a href="/sample">완성 예시</a>
           <a href="/order/lookup">주문 찾기</a>

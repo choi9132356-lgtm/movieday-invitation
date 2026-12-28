@@ -1,0 +1,374 @@
+{
+  "bpm": 99.38,
+  "xfade_frames": 18,
+  "end_frame": 4749,
+  "chapters": [
+    "ch1",
+    "ch2",
+    "ch3",
+    "ch4",
+    "ch5",
+    "ch6",
+    "ch7",
+    "ch8",
+    "ch9"
+  ],
+  "plan": {
+    "ch1": [
+      116,
+      125,
+      126
+    ],
+    "ch2": [
+      162,
+      162,
+      108,
+      162,
+      162
+    ],
+    "ch3": [
+      144,
+      162,
+      89,
+      145,
+      143,
+      91
+    ],
+    "ch4": [
+      90,
+      162,
+      162,
+      162,
+      162
+    ],
+    "ch5": [
+      126,
+      126,
+      126
+    ],
+    "ch6": [
+      162,
+      162,
+      108,
+      162,
+      162
+    ],
+    "ch7": [
+      90,
+      162,
+      162,
+      162,
+      162
+    ],
+    "ch8": [
+      144,
+      144,
+      126,
+      144
+    ],
+    "ch9": [
+      332
+    ]
+  },
+  "shots": [
+    {
+      "chapter": "ch1",
+      "label": "chalk1_ribbon",
+      "start": 0.0,
+      "end": 3.567,
+      "len": 3.567
+    },
+    {
+      "chapter": "ch1",
+      "label": "chalk1_bride",
+      "start": 3.567,
+      "end": 7.133,
+      "len": 3.567
+    },
+    {
+      "chapter": "ch1",
+      "label": "chalk1_groom",
+      "start": 7.133,
+      "end": 10.733,
+      "len": 3.6
+    },
+    {
+      "chapter": "ch2",
+      "label": "photos1_0",
+      "start": 10.733,
+      "end": 15.533,
+      "len": 4.8
+    },
+    {
+      "chapter": "ch2",
+      "label": "photos1_1",
+      "start": 15.533,
+      "end": 20.333,
+      "len": 4.8
+    },
+    {
+      "chapter": "ch2",
+      "label": "marryme_rose",
+      "start": 20.333,
+      "end": 23.333,
+      "len": 3.0
+    },
+    {
+      "chapter": "ch2",
+      "label": "photos1_2",
+      "start": 23.333,
+      "end": 28.133,
+      "len": 4.8
+    },
+    {
+      "chapter": "ch2",
+      "label": "photos1_3",
+      "start": 28.133,
+      "end": 32.933,
+      "len": 4.8
+    },
+    {
+      "chapter": "ch3",
+      "label": "polaroid_0",
+      "start": 32.933,
+      "end": 37.133,
+      "len": 4.2
+    },
+    {
+      "chapter": "ch3",
+      "label": "polaroid_1",
+      "start": 37.133,
+      "end": 41.933,
+      "len": 4.8
+    },
+    {
+      "chapter": "ch3",
+      "label": "wash_aqua",
+      "start": 41.933,
+      "end": 44.3,
+      "len": 2.367
+    },
+    {
+      "chapter": "ch3",
+      "label": "polaroid_2",
+      "start": 44.3,
+      "end": 48.533,
+      "len": 4.233
+    },
+    {
+      "chapter": "ch3",
+      "label": "polaroid_3",
+      "start": 48.533,
+      "end": 52.7,
+      "len": 4.167
+    },
+    {
+      "chapter": "ch3",
+      "label": "wash_peach",
+      "start": 52.7,
+      "end": 55.133,
+      "len": 2.433
+    },
+    {
+      "chapter": "ch4",
+      "label": "title_marryme_1",
+      "start": 55.133,
+      "end": 57.533,
+      "len": 2.4
+    },
+    {
+      "chapter": "ch4",
+      "label": "interior1_0",
+      "start": 57.533,
+      "end": 62.333,
+      "len": 4.8
+    },
+    {
+      "chapter": "ch4",
+      "label": "interior1_1",
+      "start": 62.333,
+      "end": 67.133,
+      "len": 4.8
+    },
+    {
+      "chapter": "ch4",
+      "label": "interior1_2",
+      "start": 67.133,
+      "end": 71.933,
+      "len": 4.8
+    },
+    {
+      "chapter": "ch4",
+      "label": "interior1_3",
+      "start": 71.933,
+      "end": 76.733,
+      "len": 4.8
+    },
+    {
+      "chapter": "ch5",
+      "label": "chalk2_streetlamp",
+      "start": 76.733,
+      "end": 80.333,
+      "len": 3.6
+    },
+    {
+      "chapter": "ch5",
+      "label": "chalk2_hands",
+      "start": 80.333,
+      "end": 83.933,
+      "len": 3.6
+    },
+    {
+      "chapter": "ch5",
+      "label": "chalk2_hearts",
+      "start": 83.933,
+      "end": 87.533,
+      "len": 3.6
+    },
+    {
+      "chapter": "ch6",
+      "label": "photos2_0",
+      "start": 87.533,
+      "end": 92.333,
+      "len": 4.8
+    },
+    {
+      "chapter": "ch6",
+      "label": "photos2_1",
+      "start": 92.333,
+      "end": 97.133,
+      "len": 4.8
+    },
+    {
+      "chapter": "ch6",
+      "label": "marryme_gold",
+      "start": 97.133,
+      "end": 100.133,
+      "len": 3.0
+    },
+    {
+      "chapter": "ch6",
+      "label": "photos2_2",
+      "start": 100.133,
+      "end": 104.933,
+      "len": 4.8
+    },
+    {
+      "chapter": "ch6",
+      "label": "photos2_3",
+      "start": 104.933,
+      "end": 109.733,
+      "len": 4.8
+    },
+    {
+      "chapter": "ch7",
+      "label": "title_marryme_2",
+      "start": 109.733,
+      "end": 112.133,
+      "len": 2.4
+    },
+    {
+      "chapter": "ch7",
+      "label": "interior2_0",
+      "start": 112.133,
+      "end": 116.933,
+      "len": 4.8
+    },
+    {
+      "chapter": "ch7",
+      "label": "interior2_1",
+      "start": 116.933,
+      "end": 121.733,
+      "len": 4.8
+    },
+    {
+      "chapter": "ch7",
+      "label": "interior2_2",
+      "start": 121.733,
+      "end": 126.533,
+      "len": 4.8
+    },
+    {
+      "chapter": "ch7",
+      "label": "interior2_3",
+      "start": 126.533,
+      "end": 131.333,
+      "len": 4.8
+    },
+    {
+      "chapter": "ch8",
+      "label": "starry_quote",
+      "start": 131.333,
+      "end": 135.533,
+      "len": 4.2
+    },
+    {
+      "chapter": "ch8",
+      "label": "chalk3_hug",
+      "start": 135.533,
+      "end": 139.733,
+      "len": 4.2
+    },
+    {
+      "chapter": "ch8",
+      "label": "chalk3_wreath",
+      "start": 139.733,
+      "end": 143.333,
+      "len": 3.6
+    },
+    {
+      "chapter": "ch8",
+      "label": "chalk3_moon",
+      "start": 143.333,
+      "end": 147.533,
+      "len": 4.2
+    },
+    {
+      "chapter": "ch9",
+      "label": "ending_sky",
+      "start": 147.533,
+      "end": 158.3,
+      "len": 10.767
+    }
+  ],
+  "boundaries": [
+    0.0,
+    3.566666666666667,
+    7.133333333333334,
+    10.733333333333333,
+    15.533333333333333,
+    20.333333333333332,
+    23.333333333333332,
+    28.133333333333333,
+    32.93333333333333,
+    37.13333333333333,
+    41.93333333333333,
+    44.3,
+    48.53333333333333,
+    52.7,
+    55.13333333333333,
+    57.53333333333333,
+    62.333333333333336,
+    67.13333333333334,
+    71.93333333333334,
+    76.73333333333333,
+    80.33333333333333,
+    83.93333333333334,
+    87.53333333333333,
+    92.33333333333333,
+    97.13333333333334,
+    100.13333333333334,
+    104.93333333333334,
+    109.73333333333333,
+    112.13333333333334,
+    116.93333333333334,
+    121.73333333333333,
+    126.53333333333333,
+    131.33333333333334,
+    135.53333333333333,
+    139.73333333333332,
+    143.33333333333334,
+    147.53333333333333,
+    158.3
+  ]
+}

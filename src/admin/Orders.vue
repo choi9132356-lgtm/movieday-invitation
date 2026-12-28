@@ -6,6 +6,7 @@ import { generatedImageRoles, generatedVideoRoles, orderStatuses, roleLabels, st
 import './admin.css'
 
 const orders = ref([])
+const photoOrders = ref([])
 const statuses = ref(orderStatuses)
 const filter = ref('')
 const selectedId = ref('')
@@ -18,8 +19,13 @@ const uploadRole = ref('main')
 const uploadFile = ref(null)
 const note = ref('')
 
-const selected = computed(() => orders.value.find(order => order.id === selectedId.value) || null)
-const visible = computed(() => filter.value ? orders.value.filter(order => order.status === filter.value) : orders.value)
+const selected = computed(() => orders.value.find(order => order.id === selectedId.value) || photoOrders.value.find(order => order.id === selectedId.value) || null)
+const visible = computed(() => {
+  const invitationRows = orders.value.map(order => ({ ...order, productType: 'animation-invitation', productLabel: '애니메이션 청첩장' }))
+  const photoRows = photoOrders.value.map(order => ({ ...order, productLabel: order.productLabel || '포토 식전영상' }))
+  const rows = [...invitationRows, ...photoRows].sort((left, right) => (right.createdAt || 0) - (left.createdAt || 0))
+  return filter.value ? rows.filter(order => order.status === filter.value) : rows
+})
 const uploadRoles = computed(() => [...generatedImageRoles, ...generatedVideoRoles].map(id => ({ id, label: roleLabels[id] || id })))
 
 onMounted(() => {
@@ -42,9 +48,12 @@ async function load() {
     statuses.value = body.statuses
     bank.value = body.bank
     mailConfigured.value = body.mailConfigured
+    const photoResponse = await fetch('/api/admin/photo-orders')
+    photoOrders.value = photoResponse.ok ? (await photoResponse.json()).orders : []
     const requested = new URLSearchParams(location.search).get('order')
-    if (!selectedId.value && requested && orders.value.some(order => order.id === requested)) selectedId.value = requested
-    else if (!orders.value.some(order => order.id === selectedId.value)) selectedId.value = orders.value[0]?.id || ''
+    const known = id => orders.value.some(order => order.id === id) || photoOrders.value.some(order => order.id === id)
+    if (!selectedId.value && requested && known(requested)) selectedId.value = requested
+    else if (!known(selectedId.value)) selectedId.value = visible.value[0]?.id || ''
   } catch (error) {
     message.value = error.message
   }
@@ -280,11 +289,40 @@ async function copyText(text) {
         <p v-if="!visible.length">주문이 없습니다.</p>
         <button v-for="order in visible" :key="order.id" type="button" class="admin-draft" :aria-pressed="order.id === selectedId" @click="selectedId = order.id; mailDraft = null">
           {{ order.number }}
-          <small>{{ order.groom }} · {{ order.bride }} · {{ order.statusLabel }}</small>
+          <small>{{ order.productLabel }} · {{ order.groom }} · {{ order.bride }} · {{ order.statusLabel }}</small>
         </button>
       </aside>
-      <main v-if="selected" class="admin-main">
+      <main v-if="selected?.productType === 'photo-ceremony'" class="admin-main">
         <h1>{{ selected.number }}</h1>
+        <p class="admin-note">상품 포토 식전영상 · 테스트 · {{ selected.statusLabel }}</p>
+        <p>{{ selected.groom }} · {{ selected.bride }} · {{ selected.weddingDate }}</p>
+        <dl class="order-facts">
+          <div><dt>주문자</dt><dd>{{ selected.ordererName }}</dd></div>
+          <div><dt>휴대폰</dt><dd>{{ selected.phone }}</dd></div>
+          <div><dt>이메일</dt><dd>{{ selected.email }}</dd></div>
+          <div><dt>음악</dt><dd>{{ selected.songTitle }}</dd></div>
+        </dl>
+        <h2>폴라로이드 문구</h2>
+        <ul>
+          <li v-for="(caption, index) in selected.captions" :key="index">{{ caption.kr }} / {{ caption.en }}</li>
+        </ul>
+        <h2>고객 사진</h2>
+        <div class="order-photos">
+          <figure v-for="file in selected.photos" :key="file.id">
+            <img :src="file.url" :alt="file.name">
+            <figcaption>{{ file.name }}</figcaption>
+            <a :href="file.url + '?download=1'">다운로드</a>
+          </figure>
+        </div>
+        <h2>완성 영상</h2>
+        <p v-if="selected.video"><a :href="selected.video.url + '?download=1'">식전영상 다운로드</a></p>
+        <p v-else class="admin-note">아직 완성 영상이 없습니다.</p>
+        <p v-if="selected.failureNote" class="admin-note">{{ selected.failureNote }}</p>
+        <p v-if="message" class="admin-note" role="status">{{ message }}</p>
+      </main>
+      <main v-else-if="selected" class="admin-main">
+        <h1>{{ selected.number }}</h1>
+        <p class="admin-note">상품 애니메이션 청첩장</p>
         <p class="admin-note">{{ selected.groom }} · {{ selected.bride }} · {{ selected.weddingDate }} {{ selected.payload.time }} · {{ selected.priceLabel }} · {{ selected.payload.cardId ? "신용카드" : "계좌이체" }}</p>
         <p v-if="!bank?.configured" class="admin-note">입금 계좌 환경변수가 비어 있습니다. 고객 화면에는 계좌 대신 안내 대기 문구가 나갑니다.</p>
         <p v-else class="admin-note">안내 계좌 {{ bank.name }} {{ bank.account }} {{ bank.holder }}</p>

@@ -7,6 +7,7 @@ import { bytesPerMiB, uploadLimitMiB } from '../src/upload-limit.js'
 import { guestbookRoutes, validatedAccounts } from './guestbook.js'
 import { downloadKeepsake } from './keepsake.js'
 import { orderRoutes } from './orders.js'
+import { photoOrderRoutes } from './photo-orders.js'
 import { activeTransport } from './mail.js'
 import { createGmailRoutes, runWithMailDirectory, useMailDirectory } from './gmail.js'
 import { coupleEditRoutes } from './couple-edit.js'
@@ -68,6 +69,7 @@ export function invitationRoutes({ directory, password, renderInvitationPage, dr
   const record = db.prepare('SELECT draft, published FROM invitations WHERE id = ?')
   const guestbook = guestbookRoutes(db, record, idPattern, json)
   const orders = orderRoutes({ db, json, sameSite, databasePath, sendRange, drive: driveClient })
+  const photoOrders = photoOrderRoutes({ db, json, sameSite, sendRange })
   const gmail = createGmailRoutes({ json, sameSite, transport: activeTransport })
   const list = db.prepare('SELECT draft, published IS NOT NULL AS published FROM invitations ORDER BY updated DESC')
   const upsert = db.prepare(`INSERT INTO invitations VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE
@@ -299,6 +301,7 @@ export function invitationRoutes({ directory, password, renderInvitationPage, dr
     if (path.startsWith('/api/admin/gmail/')) return gmail(req, res, path)
     const coupleResponse = couple(req, res, path)
     if (coupleResponse) return coupleResponse
+    if (await photoOrders(req, res, path)) return
     if (await orders(req, res, path)) return
     if (req.method === 'GET' && path === '/api/admin/drafts') {
       return json(res, 200, list.all().map(row => ({ ...JSON.parse(row.draft), published: Boolean(row.published) })))

@@ -16,8 +16,14 @@ if (returnToken && /^[a-f0-9]{32}$/.test(returnToken)) {
   import('./admin/Admin.vue').then(({ default: Admin }) => createApp(Admin).mount('#app'))
 } else if (path === '/admin/orders') {
   import('./admin/Orders.vue').then(({ default: Orders }) => createApp(Orders).mount('#app'))
+} else if (path === '/') {
+  import('./order/ProductSelect.vue').then(({ default: ProductSelect }) => createApp(ProductSelect).mount('#app'))
 } else if (path === '/order') {
   import('./order/OrderPage.vue').then(({ default: OrderPage }) => createApp(OrderPage).mount('#app'))
+} else if (path === '/order/photo') {
+  import('./order/PhotoVideoOrder.vue').then(({ default: PhotoVideoOrder }) => createApp(PhotoVideoOrder).mount('#app'))
+} else if (/^\/order\/photo\/s\/[a-f0-9]{32}$/.test(path)) {
+  import('./order/PhotoVideoStatus.vue').then(({ default: PhotoVideoStatus }) => createApp(PhotoVideoStatus).mount('#app'))
 } else if (path === '/order/lookup') {
   import('./order/OrderLookup.vue').then(({ default: OrderLookup }) => createApp(OrderLookup).mount('#app'))
 } else if (/^\/order\/s\/[a-f0-9]{32}$/.test(path)) {
@@ -32,8 +38,6 @@ if (returnToken && /^[a-f0-9]{32}$/.test(returnToken)) {
   }).catch(error => {
     document.querySelector('#app').textContent = error instanceof TypeError ? '청첩장을 불러오지 못했습니다.' : error.message
   })
-} else if (path === '/') {
-  location.replace('/order')
 } else if (path === '/sample') {
   const design = new URLSearchParams(location.search).get('design')
   fetch('/api/sample-invitation').then(async response => {
