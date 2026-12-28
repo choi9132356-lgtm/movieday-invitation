@@ -282,8 +282,10 @@ function navigateSection(event) {
 
 <template>
   <div v-if="theater && !theaterSample && !showStarted" class="theater-start">
-    <img v-if="coverImage" :src="coverImage" alt="">
-    <button type="button" @click="startShow">▶ 상영 시작</button>
+    <div class="theater-start-frame">
+      <img v-if="coverImage" :src="coverImage" alt="">
+      <button type="button" @click="startShow">▶ 상영 시작</button>
+    </div>
   </div>
   <header class="site-header" :data-design="design" @click="navigateSection">
     <a class="wordmark" href="#cover" :aria-label="couple.groom + ' · ' + couple.bride + ' 청첩장 첫 화면'">

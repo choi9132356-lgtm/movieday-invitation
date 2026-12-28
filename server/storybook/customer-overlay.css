@@ -24,6 +24,8 @@ html.sb-locked #app{transform-origin:50% 50vh}
 @media (min-width:32rem){
   #sbStorybook .stage{display:flex;align-items:center;justify-content:center}
   #sbStorybook .frame{position:relative;inset:auto;flex:none;width:min(29rem,calc(100dvh * 9 / 16),100%);height:min(100dvh,calc(29rem * 16 / 9));max-width:29rem;max-height:100dvh;aspect-ratio:9/16;overflow:hidden}
+  html.sample-theme-page #sbStorybook .stage{padding-top:3.55rem;box-sizing:border-box}
+  html.sample-theme-page #sbStorybook .frame{width:min(29rem,calc((100dvh - 3.55rem) * 9 / 16),100%);height:min(calc(100dvh - 3.55rem),calc(29rem * 16 / 9));max-height:calc(100dvh - 3.55rem)}
 }
 @media (prefers-reduced-motion:reduce){
   #sbStorybook .prompt{transition:none}
