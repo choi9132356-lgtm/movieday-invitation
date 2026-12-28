@@ -79,6 +79,12 @@ export function invitationRoutes({ directory, password, renderInvitationPage, dr
       photos: [], accounts: null, design: 'burgundy',
     }
   }
+  function popupSampleId() {
+    return db.prepare(`SELECT value FROM settings WHERE key = 'popup_sample_id'`).get()?.value || ''
+  }
+  function popupSamplePlaceholder() {
+    return { ...theaterSamplePlaceholder(), theme: 'popup', opening: 'tap', cover: '/popup/hero-popup.jpg' }
+  }
   const guestbook = guestbookRoutes(db, record, idPattern, json)
   const orders = orderRoutes({ db, json, sameSite, databasePath, sendRange, drive: driveClient })
   const gmail = createGmailRoutes({ json, sameSite, transport: activeTransport })
@@ -155,8 +161,8 @@ export function invitationRoutes({ directory, password, renderInvitationPage, dr
     const previous = record.get(id)
     const previousDraft = previous ? JSON.parse(previous.draft) : null
     const design = input.design ?? previousDraft?.design
-    const requestedTheme = input.theme === 'theater' || input.theme === 'storybook' ? input.theme : null
-    const theme = requestedTheme || (previousDraft?.theme === 'theater' ? 'theater' : 'storybook')
+    const requestedTheme = input.theme === 'theater' || input.theme === 'storybook' || input.theme === 'popup' ? input.theme : null
+    const theme = requestedTheme || (previousDraft?.theme === 'theater' || previousDraft?.theme === 'popup' ? previousDraft.theme : 'storybook')
     const requestedOpening = input.opening === 'tap' || input.opening === 'book' ? input.opening : null
     const opening = requestedOpening || (previousDraft ? previousDraft.opening : 'tap')
     const draft = { id, design: invitationDesign(design).id, theme, updatedAt: Date.now() }
@@ -347,11 +353,11 @@ export function invitationRoutes({ directory, password, renderInvitationPage, dr
     }
     if (req.method === 'GET' && path === '/api/sample-invitation') {
       const theme = new URL(req.url, 'http://localhost').searchParams.get('theme')
-      if (theme === 'theater') {
-        const theaterId = theaterSampleId()
-        const data = theaterId ? JSON.parse(record.get(theaterId)?.published ?? null) : null
-        if (!data) return json(res, 200, theaterSamplePlaceholder())
-        return json(res, 200, { ...publicInvitation(data), accounts: null, theme: 'theater' })
+      if (theme === 'theater' || theme === 'popup') {
+        const sampleId = theme === 'popup' ? popupSampleId() : theaterSampleId()
+        const data = sampleId ? JSON.parse(record.get(sampleId)?.published ?? null) : null
+        if (!data) return json(res, 200, theme === 'popup' ? popupSamplePlaceholder() : theaterSamplePlaceholder())
+        return json(res, 200, { ...publicInvitation(data), accounts: null, theme })
       }
       const data = JSON.parse(record.get(sampleInvitationId)?.published ?? null)
       if (!data) return json(res, 404, null)
@@ -367,6 +373,19 @@ export function invitationRoutes({ directory, password, renderInvitationPage, dr
         return json(res, 400, { error: '공개된 청첩장을 지정해 주세요.' })
       }
       db.prepare(`INSERT INTO settings (key, value) VALUES ('theater_sample_id', ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(invitationId)
+      return json(res, 200, { invitationId })
+    }
+    if (path === '/api/admin/popup-sample' && ['GET', 'PUT'].includes(req.method)) {
+      if (req.method === 'GET') return json(res, 200, { invitationId: popupSampleId() })
+      const chunks = []
+      for await (const chunk of req) chunks.push(chunk)
+      const input = JSON.parse(Buffer.concat(chunks).toString() || '{}')
+      const invitationId = typeof input.invitationId === 'string' ? input.invitationId : ''
+      if (!new RegExp(`^${idPattern}$`).test(invitationId) || !record.get(invitationId)?.published) {
+        return json(res, 400, { error: '공개된 청첩장을 지정해 주세요.' })
+      }
+      db.prepare(`INSERT INTO settings (key, value) VALUES ('popup_sample_id', ?)
         ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(invitationId)
       return json(res, 200, { invitationId })
     }

@@ -3,7 +3,7 @@ export function resolvePublicPath(pathname) {
   const normalized = path.length > 1 ? path.replace(/\/$/, '') : path
   if (normalized === '/') return { type: 'redirect', location: '/order' }
   const admin = /^\/admin(?:\/orders)?$/.test(normalized)
-  const app = ['/sample', '/sample/theater', '/order', '/order/lookup', '/terms', '/privacy', '/refund'].includes(normalized)
+  const app = ['/sample', '/sample/theater', '/sample/popup', '/order', '/order/lookup', '/terms', '/privacy', '/refund'].includes(normalized)
     || admin
     || /^\/order\/s\/[a-f0-9]{32}$/.test(normalized)
   if (app) return { type: 'app' }

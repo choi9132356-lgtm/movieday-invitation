@@ -20,7 +20,7 @@
       html.sample-theme-page .site-header{top:3.55rem}
       .sample-theme-tabs{position:fixed;top:0;left:0;right:0;z-index:70;display:flex;justify-content:center;padding:calc(env(safe-area-inset-top,0px) + .45rem) .7rem .45rem;pointer-events:none;background:#f7f2e8}
       html.sample-theme-theater .sample-theme-tabs{background:#1c0c10}
-      .sample-theme-tabs nav{pointer-events:auto;display:grid;grid-template-columns:1fr 1fr;gap:.2rem;width:min(100%,16.5rem);padding:.22rem;border-radius:999px;background:rgba(255,250,243,.94);box-shadow:0 8px 22px rgba(48,32,40,.18);border:1px solid rgba(255,255,255,.7)}
+      .sample-theme-tabs nav{pointer-events:auto;display:grid;grid-template-columns:1fr 1fr 1fr;gap:.2rem;width:min(100%,20.5rem);padding:.22rem;border-radius:999px;background:rgba(255,250,243,.94);box-shadow:0 8px 22px rgba(48,32,40,.18);border:1px solid rgba(255,255,255,.7)}
       .sample-theme-tabs a{display:flex;align-items:center;justify-content:center;min-height:2.35rem;border-radius:999px;color:#5c4a3a;text-decoration:none;font:700 .92rem/1 "Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;letter-spacing:-.02em}
       .sample-theme-tabs a[aria-current="page"]{background:#6d5b86;color:#fffaf3}
       html.sample-theme-theater .sample-theme-tabs nav{background:#2a1418;border-color:rgba(255,232,220,.18)}
@@ -36,21 +36,22 @@
     <script>
       (function () {
         var path = location.pathname.replace(/\/+$/, '') || '/'
-        if (path !== '/sample' && path !== '/sample/theater') return
+        if (path !== '/sample' && path !== '/sample/theater' && path !== '/sample/popup') return
         var params = new URLSearchParams(location.search)
         var theater = path === '/sample/theater' || params.get('theme') === 'theater'
+        var popup = path === '/sample/popup' || params.get('theme') === 'popup'
         document.documentElement.classList.add('sample-theme-page')
         if (theater) document.documentElement.classList.add('sample-theme-theater')
         function href(theme) {
           var query = new URLSearchParams()
-          if (theme === 'theater') query.set('theme', 'theater')
+          if (theme === 'theater' || theme === 'popup') query.set('theme', theme)
           if (params.get('design')) query.set('design', params.get('design'))
           var search = query.toString()
           return '/sample' + (search ? '?' + search : '')
         }
         var bar = document.createElement('div')
         bar.className = 'sample-theme-tabs'
-        bar.innerHTML = '<nav aria-label="샘플 테마"><a href="' + href('storybook') + '"' + (theater ? '' : ' aria-current="page"') + '>저택</a><a href="' + href('theater') + '"' + (theater ? ' aria-current="page"' : '') + '>극장</a></nav>'
+        bar.innerHTML = '<nav aria-label="샘플 테마"><a href="' + href('storybook') + '"' + (theater || popup ? '' : ' aria-current="page"') + '>저택</a><a href="' + href('theater') + '"' + (theater ? ' aria-current="page"' : '') + '>극장</a><a href="' + href('popup') + '"' + (popup ? ' aria-current="page"' : '') + '>동화책</a></nav>'
         bar.addEventListener('click', function (event) {
           var link = event.target.closest('a')
           if (!link) return

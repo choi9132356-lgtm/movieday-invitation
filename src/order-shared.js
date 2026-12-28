@@ -3,14 +3,24 @@ export const consentVersion = '2026-12-16.drive-2'
 export const invitationThemes = [
   { id: 'storybook', name: '저택 청첩장', summary: '저택 앞에서 두 분이 하객을 초대합니다. 시안 2장 중 하나를 고른 뒤 제작합니다.' },
   { id: 'theater', name: '극장 청첩장', summary: '필름 카운트다운 후 붉은 커튼을 열고 두 분이 무대에 등장해 하객을 초대하는 영화관 컨셉. 시안 선택 없이 사진만 올리면 바로 제작돼요.' },
+  { id: 'popup', name: '동화책 청첩장', summary: '서재 테이블 위 팝업북이 펼쳐지고 나무와 성이 솟아오른 뒤, 신랑신부 캐릭터가 책에서 올라와 초대합니다. 시안 선택 없이 사진만 올리면 바로 제작돼요.', image: '/popup/hero-popup.jpg' },
 ]
 
 export function invitationTheme(id) {
-  return id === 'theater' ? 'theater' : 'storybook'
+  return id === 'theater' || id === 'popup' ? id : 'storybook'
+}
+
+export function directProductionTheme(id) {
+  return id === 'theater' || id === 'popup'
 }
 
 export function themeLabel(id) {
   return invitationThemes.find(theme => theme.id === invitationTheme(id))?.name || '저택 청첩장'
+}
+
+export function sampleHref(id) {
+  const theme = invitationTheme(id)
+  return theme === 'storybook' ? '/sample' : '/sample?theme=' + theme
 }
 
 export const productionTimeNotice = '청첩장은 결제 확인 후 24시간 이내에 완성됩니다. 시간은 결제가 확인된 때부터 세고, 시안을 고르실 때까지 기다리던 시간은 포함하지 않습니다.'

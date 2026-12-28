@@ -26,7 +26,7 @@ const types = {
 async function renderInvitationPage(req, res, id, invitation) {
   const template = await readFile(resolve(root, 'index.html'), 'utf8')
   const page = invitationHtml(template, id, invitation)
-  const legacyBookOpening = invitation && invitation.theme !== 'theater' && invitation.opening !== 'tap'
+  const legacyBookOpening = invitation && invitation.theme !== 'theater' && invitation.theme !== 'popup' && invitation.opening !== 'tap'
   const html = legacyBookOpening ? customerStorybookHtml(page) : page
   res.writeHead(invitation ? 200 : 404, {
     'Content-Type': 'text/html; charset=utf-8',
@@ -65,8 +65,9 @@ async function staticPage(req, res) {
     return res.end(req.method === 'HEAD' ? undefined : body)
   }
   const samplePath = path.replace(/\/$/, '')
-  const theaterSample = samplePath === '/sample/theater' || (samplePath === '/sample' && new URL(req.url, 'http://localhost').searchParams.get('theme') === 'theater')
-  if (samplePath === '/sample' || theaterSample) {
+  const sampleTheme = new URL(req.url, 'http://localhost').searchParams.get('theme')
+  const extraSample = samplePath === '/sample/theater' || samplePath === '/sample/popup' || (samplePath === '/sample' && (sampleTheme === 'theater' || sampleTheme === 'popup'))
+  if (samplePath === '/sample' || extraSample) {
     const template = await readFile(resolve(root, 'index.html'), 'utf8')
     const html = template
     const body = Buffer.from(html)

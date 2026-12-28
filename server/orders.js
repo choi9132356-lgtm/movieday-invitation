@@ -11,7 +11,7 @@ import {
   addMonths, compileProfile, consentVersion, customerImageBytes, defaultGreeting, deliverableStatuses,
   facePhotoLimit, fileRetentionMs, formatKrw, freeRevisions, galleryPhotoLimit, generatedImageBytes,
   generatedImageRoles, generatedVideoBytes, generatedVideoRoles, optionalText, orderBodyBytes,
-  orderStatuses, pageRetentionMonths, productionTimeNotice, roleLabels, seoulDate, seoulMidnight, statusHint, statusLabel, textLimits,
+  directProductionTheme, invitationTheme, orderStatuses, pageRetentionMonths, productionTimeNotice, roleLabels, seoulDate, seoulMidnight, statusHint, statusLabel, textLimits, themeLabel,
 } from '../src/order-shared.js'
 import { mediaSources } from './media-store.js'
 import { flushDriveRetire, queueDriveRetire } from './drive.js'
@@ -66,13 +66,14 @@ function checkedPrice(amount) {
 
 function orderPriceKrw(theme = 'storybook') {
   const base = checkedPrice(boundedInt('ORDER_PRICE_KRW', 10000, 10_000_000))
-  const key = theme === 'theater' ? 'ORDER_PRICE_THEATER_KRW' : 'ORDER_PRICE_STORYBOOK_KRW'
+  if (theme === 'popup' && !process.env.ORDER_PRICE_POPUP_KRW) return orderPriceKrw('theater')
+  const key = theme === 'theater' ? 'ORDER_PRICE_THEATER_KRW' : theme === 'popup' ? 'ORDER_PRICE_POPUP_KRW' : 'ORDER_PRICE_STORYBOOK_KRW'
   if (!process.env[key]) return base
   return checkedPrice(boundedInt(key, base, 10_000_000))
 }
 
 function themePrices() {
-  return Object.fromEntries(['storybook', 'theater'].map(theme => {
+  return Object.fromEntries(['storybook', 'theater', 'popup'].map(theme => {
     const priceKrw = orderPriceKrw(theme)
     return [theme, { priceKrw, priceLabel: formatKrw(priceKrw) }]
   }))
@@ -199,7 +200,7 @@ async function formFrom(req, limit) {
 }
 
 export function statusLetter({ groom, bride, number, statusUrl, bank, priceLabel, card, theme }) {
-  const theater = theme === 'theater'
+  const theater = directProductionTheme(theme)
   const payment = card ? '신용카드 결제 금액 ' + priceLabel + '\n아래 진행 화면에서 결제를 완료해 주세요.' : bank?.configured
     ? ['입금 계좌', bank.name, bank.account, bank.holder, '금액 ' + priceLabel, '입금 메모 ' + number].join('\n')
     : '입금 계좌는 진행 화면에서 안내됩니다.'
@@ -224,7 +225,7 @@ export function statusLetter({ groom, bride, number, statusUrl, bank, priceLabel
 }
 
 export function paymentReceivedLetter({ groom, bride, number, statusUrl, priceLabel, theme }) {
-  const theater = theme === 'theater'
+  const theater = directProductionTheme(theme)
   return {
     subject: number + ' 청첩장 주문 접수가 완료되었습니다',
     text: [
@@ -234,7 +235,7 @@ export function paymentReceivedLetter({ groom, bride, number, statusUrl, priceLa
       '주문번호 ' + number,
       '',
       '신용카드 결제가 확인되었습니다. 금액 ' + priceLabel,
-      theater ? '이제 극장 청첩장 제작을 시작합니다. 완성되면 아래 진행 화면과 이메일로 안내드립니다.' : '이제 캐릭터 시안 2장을 준비합니다. 시안이 준비되면 아래 진행 화면과 이메일로 안내드립니다.',
+      theater ? '이제 ' + themeLabel(theme) + ' 제작을 시작합니다. 완성되면 아래 진행 화면과 이메일로 안내드립니다.' : '이제 캐릭터 시안 2장을 준비합니다. 시안이 준비되면 아래 진행 화면과 이메일로 안내드립니다.',
       '',
       theater ? '진행 상황은 아래 주소에서만 확인할 수 있습니다. 다른 분에게는 보내지 마세요.' : '진행 상황과 시안 선택은 아래 주소에서만 확인할 수 있습니다. 다른 분에게는 보내지 마세요.',
       statusUrl,
@@ -439,7 +440,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
       })),
       profiles: JSON.parse(order.payload).profiles || null,
       theme: orderTheme(order),
-      themeLabel: orderTheme(order) === 'theater' ? '극장 청첩장' : '저택 청첩장',
+      themeLabel: themeLabel(orderTheme(order)),
       webhookLog: webhookRows.all(order.id).map(row => {
         let detail = {}
         try { detail = JSON.parse(row.detail || '{}') } catch { detail = {} }
@@ -560,7 +561,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     const design = input.design ?? defaultInvitationDesign
     if (!isInvitationDesign(design)) throw new OrderError(400, '청첩장 색상을 확인해 주세요.')
     const theme = input.theme === undefined || input.theme === null || input.theme === '' ? 'storybook' : input.theme
-    if (theme !== 'storybook' && theme !== 'theater') throw new OrderError(400, '청첩장 테마를 확인해 주세요.')
+    if (theme !== 'storybook' && theme !== 'theater' && theme !== 'popup') throw new OrderError(400, '청첩장 테마를 확인해 주세요.')
     const payload = { design, theme, opening: 'tap' }
     if (input.paymentMethod === 'card') {
       if (paymentConfig()?.type !== 'LIVE') throw new OrderError(409, '현재 신용카드 주문을 받을 수 없습니다.')
@@ -809,10 +810,10 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
       const note = input?.note ?? ''
       if (typeof note !== 'string' || note.length > 500) throw new OrderError(400, '메모는 500자까지 입력할 수 있습니다.')
       const now = Date.now()
-      const theaterStart = orderTheme(order) === 'theater' && order.status === 'awaiting_payment' && status === 'payment_confirmed'
-      const nextStatus = theaterStart ? 'producing' : status
-      if (orderTheme(order) === 'theater' && ['generating_drafts', 'awaiting_selection'].includes(nextStatus)) {
-        throw new OrderError(409, '극장 청첩장은 시안 단계가 없습니다.')
+      const directStart = directProductionTheme(orderTheme(order)) && order.status === 'awaiting_payment' && status === 'payment_confirmed'
+      const nextStatus = directStart ? 'producing' : status
+      if (directProductionTheme(orderTheme(order)) && ['generating_drafts', 'awaiting_selection'].includes(nextStatus)) {
+        throw new OrderError(409, themeLabel(orderTheme(order)) + '은 시안 단계가 없습니다.')
       }
       const revisionCount = nextStatus === 'revision_requested' && order.status !== 'revision_requested'
         ? order.revision_count + 1 : order.revision_count
@@ -821,9 +822,9 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
       const failureNote = nextStatus === 'failed' ? note.trim().slice(0, 500) : ''
       updateStatus.run(nextStatus, revisionCount, filesPurgeAt, failureNote, now, id)
       insertEvent.run(id, 'status', JSON.stringify({ from: order.status, to: nextStatus, note: note.trim() }), now)
-      if (theaterStart) {
+      if (directStart) {
         deliverWebhook(id, {
-          event: 'theater_production_requested',
+          event: orderTheme(order) === 'popup' ? 'popup_production_requested' : 'theater_production_requested',
           orderId: id,
           from: order.status,
           to: 'producing',
@@ -1068,7 +1069,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     const draft = {
       id: invitationId,
       design: payload.design ?? defaultInvitationDesign,
-      theme: payload.theme === 'theater' ? 'theater' : 'storybook',
+      theme: invitationTheme(payload.theme),
       opening: 'tap',
       updatedAt: now,
       groom: payload.groom,
@@ -1124,7 +1125,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
   }
 
   function orderTheme(order) {
-    return parsedPayload(order).theme === 'theater' ? 'theater' : 'storybook'
+    return invitationTheme(parsedPayload(order).theme)
   }
 
   function parsedPayload(order) {
@@ -1333,8 +1334,8 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
       number: order.number,
       status: order.status,
       statusLabel: statusLabel(order.status),
-      hint: orderTheme(order) === 'theater' && order.status === 'producing'
-        ? '사진으로 극장 청첩장과 영상을 만들고 있습니다.'
+      hint: directProductionTheme(orderTheme(order)) && order.status === 'producing'
+        ? '사진으로 ' + themeLabel(orderTheme(order)) + '과 영상을 만들고 있습니다.'
         : statusHint[order.status] || '',
       theme: orderTheme(order),
       draftEmailEnabled: canSendMail(),
@@ -1397,7 +1398,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
   async function uploadCharacterDraft(req, res, id) {
     if (!sameSite(req)) throw new OrderError(403, '관리자 화면에서 올려 주세요.')
     const order = requireOrder(id)
-    if (orderTheme(order) === 'theater') throw new OrderError(409, '극장 청첩장은 시안을 올리지 않습니다.')
+    if (directProductionTheme(orderTheme(order))) throw new OrderError(409, themeLabel(orderTheme(order)) + '은 시안을 올리지 않습니다.')
     const form = await formFrom(req, generatedImageBytes + 1024 * 1024)
     const entry = form.get('file')
     if (!entry || typeof entry === 'string' || !entry.size) throw new OrderError(400, '시안 이미지를 첨부해 주세요.')
@@ -1485,7 +1486,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     const draft = {
       id: invitationId,
       design: payload.design ?? defaultInvitationDesign,
-      theme: payload.theme === 'theater' ? 'theater' : 'storybook',
+      theme: invitationTheme(payload.theme),
       opening: 'tap',
       updatedAt: now,
       groom: payload.groom,
@@ -1574,7 +1575,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     const input = await readJson(req)
     if (config.type === 'TEST') {
       if (action !== 'start' || !isInvitationDesign(input?.design)) throw new OrderError(400, '청첩장 색상을 선택해 주세요.')
-      const theme = input?.theme === 'theater' ? 'theater' : 'storybook'
+      const theme = invitationTheme(input?.theme)
       return json(res, 200, checkout(config, 'mdt' + randomBytes(16).toString('hex'), orderPriceKrw(theme), input.design))
     }
     let order
@@ -1598,7 +1599,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     catch { throw new OrderError(502, '결제 조회가 지연되고 있습니다. 다시 확인해 주세요.') }
     if (!paid) throw new OrderError(409, '승인이 확인되지 않았습니다. 카드 승인 문자를 받으셨다면 다시 결제하지 말고 결제 결과를 조회해 주세요.')
     const now = Date.now()
-    const theater = orderTheme(order) === 'theater'
+    const theater = directProductionTheme(orderTheme(order))
     const event = { from: 'awaiting_payment', to: theater ? 'producing' : 'payment_confirmed', note: '이지페이 신용카드 ' + id }
     db.exec('BEGIN IMMEDIATE')
     try {
@@ -1616,7 +1617,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
       throw error
     }
     deliverWebhook(order.id, {
-      event: theater ? 'theater_production_requested' : event.to,
+      event: theater ? (orderTheme(order) === 'popup' ? 'popup_production_requested' : 'theater_production_requested') : event.to,
       orderId: order.id, from: event.from, to: event.to,
       changedAt: now, source: 'portone',
     }, { required: true })
