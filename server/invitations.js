@@ -153,8 +153,11 @@ export function invitationRoutes({ directory, password, renderInvitationPage, dr
     }).formData()
     const input = JSON.parse(form.get('details'))
     const previous = record.get(id)
-    const design = input.design ?? (previous ? JSON.parse(previous.draft).design : undefined)
-    const draft = { id, design: invitationDesign(design).id, updatedAt: Date.now() }
+    const previousDraft = previous ? JSON.parse(previous.draft) : null
+    const design = input.design ?? previousDraft?.design
+    const requestedTheme = input.theme === 'theater' || input.theme === 'storybook' ? input.theme : null
+    const theme = requestedTheme || (previousDraft?.theme === 'theater' ? 'theater' : 'storybook')
+    const draft = { id, design: invitationDesign(design).id, theme, updatedAt: Date.now() }
     for (const [field, limit] of Object.entries(fields)) {
       const value = ['subway', 'bus', 'parking', 'meal'].includes(field) ? input[field] ?? '' : input[field]
       if (typeof value !== 'string' || value.length > limit) {
@@ -211,7 +214,6 @@ export function invitationRoutes({ directory, password, renderInvitationPage, dr
       if (!(error instanceof TypeError || error instanceof SyntaxError)) throw error
       return json(res, 400, { error: '초대 영상을 저장할 수 없습니다. 비어 있지 않은 MP4 파일을 다시 첨부해 주세요.' })
     }
-    const previousDraft = JSON.parse(record.get(id)?.draft ?? 'null')
     const videoPoster = form.get('videoPoster')
     try {
       // Older editors do not send a poster field. Preserve the saved one unless explicitly removed.

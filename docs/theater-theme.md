@@ -33,6 +33,8 @@ curl -u "admin:$ADMIN_PASSWORD" -X POST \
   "https://invite.movieday.co.kr/api/admin/orders/$ORDER_ID/deliver"
 ```
 
+관리자 초안 저장 `PUT /api/admin/drafts/:id`의 `details.theme`도 `storybook` 또는 `theater`로 저장됩니다. 요청에 `theme`이 없거나 다른 값이면 기존 초안의 테마를 유지합니다. 공개된 청첩장 JSON의 `theme`이 `theater`여야 `/w/...`가 극장 화면으로 열립니다.
+
 `cover`가 극장 무대 대표 이미지입니다. `main`도 표지로 인정합니다. 공개된 청첩장 JSON의 `theme`이 `theater`이면 `/w/...`는 동화책 오프닝 없이 `▶ 상영 시작`을 보여 주고, 탭하면 본 영상을 소리와 함께 재생합니다.
 
 ## 극장 샘플

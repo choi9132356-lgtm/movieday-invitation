@@ -164,3 +164,41 @@ test('theme prices come from the server and ignore a client amount', async t => 
   assert.equal(receipt.amount, 15000)
   assert.equal(receipt.priceLabel, '15,000원')
 })
+
+test('admin draft save keeps a theater theme and ignores other theme values', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'movieday-draft-theme-'))
+  const route = invitationRoutes({ directory, password: 'test-pass' })
+  const server = createServer((req, res) => {
+    route(req, res, () => { res.writeHead(404); res.end() }).catch(() => { res.writeHead(500); res.end() })
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(async () => {
+    server.close()
+    route.close()
+    await rm(directory, { recursive: true, force: true })
+  })
+  const base = 'http://127.0.0.1:' + server.address().port
+  const auth = { authorization: 'Basic ' + Buffer.from('admin:test-pass').toString('base64') }
+  const id = 'a46bd8d6-ae4d-48d5-9e67-82d4394505eb'
+  const details = {
+    groom: '김민수', bride: '이지혜', date: '2026-12-23', time: '11:30',
+    venue: '메이 가든 웨딩홀', hall: '3층 그랜드볼룸', address: '서울특별시 중구 세종대로 110',
+    greeting: '', subway: '', bus: '', parking: '', meal: '', accounts: {},
+  }
+  async function save(extra, publish = false) {
+    const form = new FormData()
+    form.set('details', JSON.stringify({ ...details, ...extra }))
+    form.set('publish', String(publish))
+    const response = await fetch(base + '/api/admin/drafts/' + id, { method: 'PUT', headers: auth, body: form })
+    assert.equal(response.status, 200, await response.clone().text())
+    return response.json()
+  }
+
+  assert.equal((await save({ theme: 'theater' }, true)).theme, 'theater')
+  assert.equal((await (await fetch(base + '/api/invitations/' + id)).json()).theme, 'theater')
+  assert.equal((await save({})).theme, 'theater')
+  assert.equal((await save({ theme: 'curtain' }, true)).theme, 'theater')
+  assert.equal((await (await fetch(base + '/api/invitations/' + id)).json()).theme, 'theater')
+  assert.equal((await save({ theme: 'storybook' }, true)).theme, 'storybook')
+  assert.equal((await (await fetch(base + '/api/invitations/' + id)).json()).theme, 'storybook')
+})

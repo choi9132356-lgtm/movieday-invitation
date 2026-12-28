@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue
 import Invitation from '../App.vue'
 import PhotoPosition from './PhotoPosition.vue'
 import { bytesPerMiB, uploadLimitMiB } from '../upload-limit.js'
-import { compileProfile, emptyProfileForm, profileFormFromStored } from '../order-shared.js'
+import { compileProfile, emptyProfileForm, invitationThemes, profileFormFromStored } from '../order-shared.js'
 import { accountSides, emptyAccounts } from '../accounts.js'
 import { invitationFromDraft } from '../invitations.js'
 import { invitationUrl } from '../invitation-url.js'
@@ -14,7 +14,7 @@ const singleMedia = ['video', 'videoPoster', 'cover', 'ending', 'mapPin', 'groom
   'groomProfileVideo', 'brideProfileVideo', 'groomProfileImage', 'brideProfileImage']
 
 function emptyDraft() {
-  return { id: crypto.randomUUID(), groom: '', bride: '', date: '', time: '', venue: '',
+  return { id: crypto.randomUUID(), theme: 'storybook', groom: '', bride: '', date: '', time: '', venue: '',
     hall: '', address: '', greeting: '', subway: '', bus: '', parking: '', meal: '',
     accounts: emptyAccounts(),
     profiles: { groom: emptyProfileForm(), bride: emptyProfileForm() },
@@ -95,7 +95,7 @@ onUnmounted(clearPreview)
 function openDraft(record = emptyDraft()) {
   const accounts = emptyAccounts()
   for (const { key } of accountSides) Object.assign(accounts[key], record.accounts?.[key])
-  draft.value = { ...emptyDraft(), ...record, accounts,
+  draft.value = { ...emptyDraft(), ...record, theme: record.theme === 'theater' ? 'theater' : 'storybook', accounts,
     profiles: { groom: profileFormFromStored(record.profiles?.groom), bride: profileFormFromStored(record.profiles?.bride) },
     photos: [...(record.photos || [])],
     photoPositions: (record.photos || []).map((_, index) => record.photoPositions?.[index] ?? [50, 50]) }
@@ -325,6 +325,11 @@ async function showPreview() {
             <summary>예식 정보</summary>
             <fieldset :disabled="busy || loading" aria-label="예식 정보">
               <div class="admin-grid">
+                <label>테마
+                  <select v-model="draft.theme">
+                    <option v-for="theme in invitationThemes" :key="theme.id" :value="theme.id">{{ theme.name }}</option>
+                  </select>
+                </label>
                 <label>신랑 이름<input v-model.trim="draft.groom" required maxlength="40"></label>
                 <label>신부 이름<input v-model.trim="draft.bride" required maxlength="40"></label>
                 <label>예식 날짜<input v-model="draft.date" type="date" min="1900-01-01" max="9999-12-31" required></label>
