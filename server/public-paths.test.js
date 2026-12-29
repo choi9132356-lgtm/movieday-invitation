@@ -72,6 +72,7 @@ test('sample pages mount theme tabs and guest invitations do not', () => {
   assert.match(storybook.appended[0].innerHTML, /href="\/sample\?theme=theater"/)
   assert.match(storybook.appended[0].innerHTML, /href="\/sample\?theme=popup"/)
   assert.match(storybook.appended[0].innerHTML, /aria-current="page">저택/)
+  assert.match(storybook.appended[0].innerHTML, />동화책<\/a><a href="\/sample"[^>]*>저택<\/a><a href="\/sample\?theme=theater"/)
   const theater = mount('/sample', '?theme=theater')
   assert.match(theater.appended[0].innerHTML, /aria-current="page">극장/)
   assert.equal(theater.classes.includes('sample-theme-theater'), true)

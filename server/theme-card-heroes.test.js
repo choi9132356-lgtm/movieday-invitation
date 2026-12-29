@@ -20,7 +20,7 @@ function jpegSize(buffer) {
 }
 
 test('order theme cards share the same web hero images', () => {
-  assert.deepEqual(invitationThemes.map(theme => theme.id), ['storybook', 'theater', 'popup'])
+  assert.deepEqual(invitationThemes.map(theme => theme.id), ['popup', 'storybook', 'theater'])
   for (const theme of invitationThemes) {
     assert.equal(typeof theme.image, 'string')
     assert.match(theme.image, /^\/(storybook|theater|popup)\/hero-[a-z]+\.jpg$/)

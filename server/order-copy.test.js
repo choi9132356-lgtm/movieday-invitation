@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { invitationThemes, productionTimeNotice, statusHint } from '../src/order-shared.js'
+import { defaultOrderTheme, invitationThemes, productionTimeNotice, requestedOrderTheme, statusHint } from '../src/order-shared.js'
 
 const orderPage = readFileSync(new URL('../src/order/OrderPage.vue', import.meta.url), 'utf8')
 const orderStatus = readFileSync(new URL('../src/order/OrderStatus.vue', import.meta.url), 'utf8')
+const adminOrders = readFileSync(new URL('../src/admin/Orders.vue', import.meta.url), 'utf8')
 const legal = readFileSync(new URL('../src/legal.js', import.meta.url), 'utf8')
 
 test('the order page uses a four-step flow without customer draft selection', () => {
@@ -18,11 +19,26 @@ test('the order page uses a four-step flow without customer draft selection', ()
 })
 
 test('all theme cards describe production without a customer draft step', () => {
-  assert.deepEqual(invitationThemes.map(theme => theme.id), ['storybook', 'theater', 'popup'])
+  assert.deepEqual(invitationThemes.map(theme => theme.id), ['popup', 'storybook', 'theater'])
   for (const theme of invitationThemes) {
     assert.match(theme.summary, /시안 선택 없이 사진만 올리면 바로 제작돼요/)
     assert.doesNotMatch(theme.summary, /시안 2장/)
   }
+})
+
+test('the order page lists 동화책 first and selects it unless a theme is already chosen', () => {
+  assert.equal(defaultOrderTheme, 'popup')
+  assert.match(orderPage, /동화책·저택·극장 세 가지 테마 중 고르고/)
+  assert.doesNotMatch(orderPage, /저택·극장·동화책/)
+  assert.match(orderPage, /theme: requestedOrderTheme\(location\.search\)/)
+  assert.equal(requestedOrderTheme(''), 'popup')
+  assert.equal(requestedOrderTheme('?design=ivory'), 'popup')
+  assert.equal(requestedOrderTheme('?theme=storybook'), 'storybook')
+  assert.equal(requestedOrderTheme('?theme=theater'), 'theater')
+  assert.equal(requestedOrderTheme('?theme=popup'), 'popup')
+  assert.equal(requestedOrderTheme('?theme=unknown'), 'popup')
+  assert.equal(requestedOrderTheme('?theme=theater', 'storybook'), 'storybook')
+  assert.match(adminOrders, /모든 테마[\s\S]*동화책[\s\S]*저택[\s\S]*극장/)
 })
 
 test('customer progress copy starts production after payment for every theme', () => {
