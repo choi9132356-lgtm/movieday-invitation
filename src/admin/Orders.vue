@@ -280,9 +280,9 @@ async function copyText(text) {
         </div>
         <div class="order-filters">
           <button type="button" :aria-pressed="themeFilter === ''" @click="themeFilter = ''">모든 테마</button>
-          <button type="button" :aria-pressed="themeFilter === 'storybook'" @click="themeFilter = 'storybook'">저택</button>
-          <button type="button" :aria-pressed="themeFilter === 'theater'" @click="themeFilter = 'theater'">극장</button>
           <button type="button" :aria-pressed="themeFilter === 'popup'" @click="themeFilter = 'popup'">동화책</button>
+          <button type="button" :aria-pressed="themeFilter === 'theater'" @click="themeFilter = 'theater'">극장</button>
+          <button type="button" :aria-pressed="themeFilter === 'storybook'" @click="themeFilter = 'storybook'">저택</button>
         </div>
         <p v-if="!visible.length">주문이 없습니다.</p>
         <button v-for="order in visible" :key="order.id" type="button" class="admin-draft" :aria-pressed="order.id === selectedId" @click="selectedId = order.id; mailDraft = null">

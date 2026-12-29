@@ -1,10 +1,19 @@
 export const consentVersion = '2026-12-16.drive-2'
 
 export const invitationThemes = [
-  { id: 'storybook', name: '저택 청첩장', summary: '저택 앞에서 두 분이 하객을 초대합니다. 시안 선택 없이 사진만 올리면 바로 제작돼요.', image: '/storybook/hero-mansion.jpg' },
-  { id: 'theater', name: '극장 청첩장', summary: '필름 카운트다운 후 붉은 커튼을 열고 두 분이 무대에 등장해 하객을 초대하는 영화관 컨셉. 시안 선택 없이 사진만 올리면 바로 제작돼요.', image: '/theater/hero-theater.jpg' },
   { id: 'popup', name: '동화책 청첩장', summary: '서재 테이블 위 팝업북이 펼쳐지고 나무와 성이 솟아오른 뒤, 신랑신부 캐릭터가 책에서 올라와 초대합니다. 시안 선택 없이 사진만 올리면 바로 제작돼요.', image: '/popup/hero-popup.jpg' },
+  { id: 'theater', name: '극장 청첩장', summary: '필름 카운트다운 후 붉은 커튼을 열고 두 분이 무대에 등장해 하객을 초대하는 영화관 컨셉. 시안 선택 없이 사진만 올리면 바로 제작돼요.', image: '/theater/hero-theater.jpg' },
+  { id: 'storybook', name: '저택 청첩장', summary: '저택 앞에서 두 분이 하객을 초대합니다. 시안 선택 없이 사진만 올리면 바로 제작돼요.', image: '/storybook/hero-mansion.jpg' },
 ]
+
+export const defaultOrderTheme = 'popup'
+
+export function requestedOrderTheme(search = '', current) {
+  if (current === 'storybook' || current === 'theater' || current === 'popup') return current
+  const requested = new URLSearchParams(String(search).replace(/^\?/, '')).get('theme')
+  if (requested === 'storybook' || requested === 'theater' || requested === 'popup') return requested
+  return defaultOrderTheme
+}
 
 export function invitationTheme(id) {
   return id === 'theater' || id === 'popup' ? id : 'storybook'
