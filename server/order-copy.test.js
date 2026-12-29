@@ -19,7 +19,7 @@ test('the order page uses a four-step flow without customer draft selection', ()
 })
 
 test('all theme cards describe production without a customer draft step', () => {
-  assert.deepEqual(invitationThemes.map(theme => theme.id), ['popup', 'storybook', 'theater'])
+  assert.deepEqual(invitationThemes.map(theme => theme.id), ['popup', 'theater', 'storybook'])
   for (const theme of invitationThemes) {
     assert.match(theme.summary, /시안 선택 없이 사진만 올리면 바로 제작돼요/)
     assert.doesNotMatch(theme.summary, /시안 2장/)
@@ -28,8 +28,9 @@ test('all theme cards describe production without a customer draft step', () => 
 
 test('the order page lists 동화책 first and selects it unless a theme is already chosen', () => {
   assert.equal(defaultOrderTheme, 'popup')
-  assert.match(orderPage, /동화책·저택·극장 세 가지 테마 중 고르고/)
+  assert.match(orderPage, /동화책·극장·저택 세 가지 테마 중 고르고/)
   assert.doesNotMatch(orderPage, /저택·극장·동화책/)
+  assert.doesNotMatch(orderPage, /동화책·저택·극장/)
   assert.match(orderPage, /theme: requestedOrderTheme\(location\.search\)/)
   assert.equal(requestedOrderTheme(''), 'popup')
   assert.equal(requestedOrderTheme('?design=ivory'), 'popup')
@@ -38,7 +39,7 @@ test('the order page lists 동화책 first and selects it unless a theme is alre
   assert.equal(requestedOrderTheme('?theme=popup'), 'popup')
   assert.equal(requestedOrderTheme('?theme=unknown'), 'popup')
   assert.equal(requestedOrderTheme('?theme=theater', 'storybook'), 'storybook')
-  assert.match(adminOrders, /모든 테마[\s\S]*동화책[\s\S]*저택[\s\S]*극장/)
+  assert.match(adminOrders, /모든 테마[\s\S]*동화책[\s\S]*극장[\s\S]*저택/)
 })
 
 test('customer progress copy starts production after payment for every theme', () => {

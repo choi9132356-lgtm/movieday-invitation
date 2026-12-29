@@ -51,7 +51,7 @@
         }
         var bar = document.createElement('div')
         bar.className = 'sample-theme-tabs'
-        bar.innerHTML = '<nav aria-label="샘플 테마"><a href="' + href('popup') + '"' + (popup ? ' aria-current="page"' : '') + '>동화책</a><a href="' + href('storybook') + '"' + (theater || popup ? '' : ' aria-current="page"') + '>저택</a><a href="' + href('theater') + '"' + (theater ? ' aria-current="page"' : '') + '>극장</a></nav>'
+        bar.innerHTML = '<nav aria-label="샘플 테마"><a href="' + href('popup') + '"' + (popup ? ' aria-current="page"' : '') + '>동화책</a><a href="' + href('theater') + '"' + (theater ? ' aria-current="page"' : '') + '>극장</a><a href="' + href('storybook') + '"' + (theater || popup ? '' : ' aria-current="page"') + '>저택</a></nav>'
         bar.addEventListener('click', function (event) {
           var link = event.target.closest('a')
           if (!link) return
