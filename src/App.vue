@@ -54,8 +54,10 @@ const portraits = {
   신부: invitation.bridePortrait || '/storybook/bride-portrait.jpg',
 }
 const coverFailed = ref(false)
+const coverLandscape = ref(false)
 const theater = invitation.theme === 'theater'
 const popup = invitation.theme === 'popup'
+const startTheme = theater ? 'theater' : popup ? 'popup' : 'storybook'
 const samplePlayback = Boolean(invitation.isSample)
 const tapOpening = !invitation.isSample && (theater || popup || invitation.opening === 'tap')
 const showStarted = ref(false)
@@ -69,6 +71,10 @@ function mediaFallback(event, fallback) {
   if (!fallback || node.dataset.fallbackUsed) return
   node.dataset.fallbackUsed = '1'
   node.src = fallback
+}
+function noteCoverShape(event) {
+  const image = event.currentTarget
+  coverLandscape.value = image.naturalWidth > image.naturalHeight
 }
 const directions = computed(() => [
   { label: '지하철', icon: '🚇', text: venue.value.subway },
@@ -120,6 +126,9 @@ onMounted(() => {
     if (window.__sbMainMedia || window.__sbBlobReady) releaseHeavyMedia()
     else window.addEventListener('sb-main-media', releaseHeavyMedia)
   }
+  document.querySelectorAll('.storybook-cover, .theater-start-frame > img').forEach(image => {
+    if (image.complete && image.naturalWidth) noteCoverShape({ currentTarget: image })
+  })
   if (!props.preview) document.title = title + ' | 무비데이'
   clock = setInterval(() => { now.value = new Date() }, 1000)
   const motionOk = window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches && 'IntersectionObserver' in window
@@ -283,9 +292,12 @@ function navigateSection(event) {
 </script>
 
 <template>
-  <div v-if="tapOpening && !showStarted" class="theater-start">
-    <div class="theater-start-frame">
+  <div v-if="tapOpening && !showStarted" class="theater-start" :class="{ 'theater-start-landscape': coverLandscape }" :data-theme="startTheme">
+    <div v-if="coverLandscape" class="theater-start-bg" aria-hidden="true">
       <img v-if="coverImage" :src="coverImage" alt="">
+    </div>
+    <div class="theater-start-frame">
+      <img v-if="coverImage" :src="coverImage" alt="" @load="noteCoverShape">
       <button type="button" @click="startShow">▶ 상영 시작</button>
     </div>
   </div>
@@ -299,8 +311,8 @@ function navigateSection(event) {
   </header>
 
   <main class="page" :data-design="design">
-    <section id="cover" class="cover" aria-labelledby="names">
-      <img class="storybook-cover" :src="holdHeavyMedia ? null : (coverFailed ? weddingArtwork : coverImage)" :alt="title + ' 표지'" width="1122" height="1402" fetchpriority="high" @error="mediaFallback($event, invitation.coverFallback); coverFailed = !invitation.coverFallback">
+    <section id="cover" class="cover" :class="{ 'cover-landscape': coverLandscape }" aria-labelledby="names">
+      <img class="storybook-cover" :src="holdHeavyMedia ? null : (coverFailed ? weddingArtwork : coverImage)" :alt="title + ' 표지'" width="1122" height="1402" fetchpriority="high" @load="noteCoverShape" @error="mediaFallback($event, invitation.coverFallback); coverFailed = !invitation.coverFallback">
       <div class="cover-text">
         <p class="eyebrow">THE WEDDING OF</p>
         <h1 id="names">{{ couple.groom }} <span>&amp;</span> {{ couple.bride }}</h1>
