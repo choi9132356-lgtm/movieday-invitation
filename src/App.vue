@@ -60,9 +60,9 @@ const themeEndingImage = theater
   : popup
     ? '/popup/wedding-ending.jpg'
     : '/storybook/wedding-ending.jpg'
-const endingImage = theater || popup ? themeEndingImage : (invitation.ending || themeEndingImage)
-const endingImageWidth = theater || popup ? 1080 : 896
-const endingImageHeight = theater || popup ? 1350 : 1120
+const endingImage = themeEndingImage
+const endingImageWidth = 1080
+const endingImageHeight = 1350
 const samplePlayback = Boolean(invitation.isSample)
 const tapOpening = !invitation.isSample && (theater || popup || invitation.opening === 'tap')
 const showStarted = ref(false)
