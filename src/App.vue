@@ -47,7 +47,6 @@ const videoPlayer = ref()
 const videoStarted = ref(false)
 const weddingArtwork = '/storybook/cherry-blossom-cover.jpg'
 const coverImage = invitation.cover || invitation.photos?.[0]?.src || video.poster || weddingArtwork
-const endingImage = invitation.ending || '/storybook/wedding-ending.jpg'
 const mapPinImage = invitation.mapPin || '/storybook/map-couple.jpg'
 const portraits = {
   신랑: invitation.groomPortrait || '/storybook/groom-portrait.jpg',
@@ -56,6 +55,14 @@ const portraits = {
 const coverFailed = ref(false)
 const theater = invitation.theme === 'theater'
 const popup = invitation.theme === 'popup'
+const themeEndingImage = theater
+  ? '/theater/wedding-ending.jpg'
+  : popup
+    ? '/popup/wedding-ending.jpg'
+    : '/storybook/wedding-ending.jpg'
+const endingImage = theater || popup ? themeEndingImage : (invitation.ending || themeEndingImage)
+const endingImageWidth = theater || popup ? 1080 : 896
+const endingImageHeight = theater || popup ? 1350 : 1120
 const samplePlayback = Boolean(invitation.isSample)
 const tapOpening = !invitation.isSample && (theater || popup || invitation.opening === 'tap')
 const showStarted = ref(false)
@@ -439,7 +446,7 @@ function navigateSection(event) {
 
     <footer class="share">
       <div class="closing-scene">
-        <img :src="holdHeavyMedia ? null : endingImage" :alt="couple.groom + ' · ' + couple.bride + '의 엔딩 이미지'" width="896" height="1120" loading="lazy">
+        <img :src="holdHeavyMedia ? null : endingImage" :alt="couple.groom + ' · ' + couple.bride + '의 엔딩 이미지'" :width="endingImageWidth" :height="endingImageHeight" loading="lazy">
         <div class="closing-caption">
           <p>함께 축하해 주셔서 감사합니다.</p>
           <p class="closing-names">{{ couple.groom }} · {{ couple.bride }}</p>
