@@ -42,6 +42,14 @@ test('the order page lists 동화책 first and selects it unless a theme is alre
   assert.match(adminOrders, /모든 테마[\s\S]*동화책[\s\S]*극장[\s\S]*저택/)
 })
 
+test('the order page falls back to 8,900원 and bank transfer during open beta', () => {
+  assert.match(orderPage, /8,900원/)
+  assert.doesNotMatch(orderPage, /10,000원/)
+  assert.match(orderPage, /오픈베타 기간에는 계좌이체로만 결제할 수 있어요/)
+  assert.match(orderStatus, /오픈베타 기간에는 계좌이체로만 결제할 수 있어요/)
+  assert.match(legal, /오픈베타 기간에는 계좌이체로만 결제할 수 있습니다/)
+})
+
 test('customer progress copy starts production after payment for every theme', () => {
   assert.equal(productionTimeNotice, '청첩장은 결제 확인 후 24시간 이내에 완성됩니다.')
   assert.doesNotMatch(productionTimeNotice, /시안/)

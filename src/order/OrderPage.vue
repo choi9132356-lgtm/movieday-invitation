@@ -56,10 +56,12 @@ const reviewWhen = computed(() => form.date && form.time ? weddingTime(form.date
 const urls = []
 
 const closed = computed(() => info.value && info.value.remainingToday <= 0)
-const priceLabel = computed(() => info.value?.themePrices?.[form.theme]?.priceLabel || info.value?.priceLabel || '10,000원')
+const priceLabel = computed(() => info.value?.themePrices?.[form.theme]?.priceLabel || info.value?.priceLabel || '8,900원')
 function themePrice(theme) {
-  return info.value?.themePrices?.[theme]?.priceLabel || info.value?.priceLabel || '10,000원'
+  return info.value?.themePrices?.[theme]?.priceLabel || info.value?.priceLabel || '8,900원'
 }
+const cardPaymentsOn = computed(() => Boolean(info.value?.cardPaymentEnabled && info.value?.cardMode))
+const bankOnlyNotice = '오픈베타 기간에는 계좌이체로만 결제할 수 있어요.'
 
 onMounted(async () => {
   document.title = '청첩장 신청 | 무비데이'
@@ -219,7 +221,7 @@ async function sendOrder() {
     const payload = new FormData()
     const { terms, privacy, refund, accounts, theme, design, date, time, venue, hall, address, subway, bus, parking, meal, greeting, ordererName, email, phone } = form
     payload.set('details', JSON.stringify({
-      paymentMethod: form.paymentMethod, theme, design, profiles, date, time, venue, hall, address, subway, bus, parking, meal, greeting, ordererName, email, phone, accounts,
+      paymentMethod: cardPaymentsOn.value && info.value?.cardMode === 'LIVE' ? form.paymentMethod : 'bank', theme, design, profiles, date, time, venue, hall, address, subway, bus, parking, meal, greeting, ordererName, email, phone, accounts,
       consents: { terms, privacy, refund, version: consentVersion },
     }))
     const groups = [
@@ -237,7 +239,7 @@ async function sendOrder() {
     const response = await fetch('/api/orders', { method: 'POST', body: payload })
     const body = await response.json().catch(() => null)
     if (!response.ok) throw new Error(body?.error || '신청을 저장하지 못했습니다.')
-    if (form.paymentMethod === 'card') {
+    if (cardPaymentsOn.value && form.paymentMethod === 'card') {
       reviewDialog.value?.close()
       location.replace(body.statusPath)
       return
@@ -335,12 +337,12 @@ async function sendOrder() {
           </details>
         </fieldset>
 
-        <section v-if="info?.cardMode === 'TEST'" class="order-result">
+        <section v-if="cardPaymentsOn && info?.cardMode === 'TEST'" class="order-result">
           <strong>신용카드 결제 · {{ invitationDesign(form.design).name }}</strong>
           <CardPayment :design="invitationDesign(form.design).id" :price="priceLabel" />
         </section>
-        <p v-if="info?.cardMode === 'LIVE'" class="order-note">신용카드 또는 계좌이체로 결제할 수 있습니다.</p>
-        <p v-else-if="info && !info.cardMode" class="order-note">현재 계좌이체로 주문할 수 있습니다.</p>
+        <p v-if="cardPaymentsOn && info?.cardMode === 'LIVE'" class="order-note">신용카드 또는 계좌이체로 결제할 수 있습니다.</p>
+        <p v-else-if="info" class="order-beta" role="note">{{ bankOnlyNotice }}</p>
 
         <fieldset v-for="person in people" :key="person.key" :disabled="sending || closed" :aria-labelledby="person.key + '-section'">
           <details class="order-section" @toggle="updateSections">
@@ -454,11 +456,15 @@ async function sendOrder() {
           </details>
         </fieldset>
 
-        <fieldset v-if="info?.cardMode === 'LIVE'" :disabled="sending || closed" aria-label="결제 수단">
-          <details class="order-section" @toggle="updateSections">
-            <summary class="order-section-title">결제 수단 · {{ priceLabel }}</summary>
-            <label class="order-check"><input v-model="form.paymentMethod" type="radio" value="card">신용카드 (이지페이)</label>
-            <label class="order-check"><input v-model="form.paymentMethod" type="radio" value="bank">계좌이체</label>
+        <fieldset :disabled="sending || closed" aria-labelledby="payment-section">
+          <details class="order-section" open @toggle="updateSections">
+            <summary class="order-section-title" id="payment-section">결제 수단 · {{ priceLabel }}</summary>
+            <p v-if="!cardPaymentsOn || info?.cardMode !== 'LIVE'" class="order-beta" role="note">{{ bankOnlyNotice }}</p>
+            <template v-if="cardPaymentsOn && info?.cardMode === 'LIVE'">
+              <label class="order-check"><input v-model="form.paymentMethod" type="radio" value="card">신용카드 (이지페이)</label>
+              <label class="order-check"><input v-model="form.paymentMethod" type="radio" value="bank">계좌이체</label>
+            </template>
+            <p v-else class="order-note">계좌이체로 결제합니다. 신청 후 입금 계좌와 주문번호가 안내됩니다.</p>
           </details>
         </fieldset>
         <fieldset :disabled="sending || closed" aria-labelledby="consent-section">

@@ -150,7 +150,8 @@ async function choose() {
           <p>{{ order.groom }} · {{ order.bride }}<br>{{ order.weddingDate }}</p>
           <template v-if="order.status === 'awaiting_payment'">
             <p>금액 {{ order.priceLabel }}</p>
-            <CardPayment v-if="order.card" :token="token" :price="order.priceLabel" @refresh="refresh" />
+            <CardPayment v-if="order.card && order.cardPaymentEnabled" :token="token" :price="order.priceLabel" @refresh="refresh" />
+            <p v-else-if="order.card" class="order-beta" role="note">오픈베타 기간에는 계좌이체로만 결제할 수 있어요. 카드 결제가 필요하면 아래 문의로 주문번호를 보내 주세요.</p>
             <template v-else-if="order.bank?.configured">
               <p>은행 {{ order.bank.name }}<br>계좌 {{ order.bank.account }}<br>예금주 {{ order.bank.holder }}</p>
               <p>입금 메모에 <strong>{{ order.memo }}</strong>를 적어 주세요. 입금이 확인되면 바로 제작을 시작합니다.</p>

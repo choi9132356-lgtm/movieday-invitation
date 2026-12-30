@@ -66,6 +66,10 @@ async function listen(t, env = {}) {
     ORDER_ACCOUNT_NUMBER: '000-0000-0000',
     ORDER_ACCOUNT_HOLDER: '무비데이',
     ORDER_PRICE_KRW: '10000',
+    ORDER_PRICE_STORYBOOK_KRW: undefined,
+    ORDER_PRICE_THEATER_KRW: undefined,
+    ORDER_PRICE_POPUP_KRW: undefined,
+    CARD_PAYMENT_ENABLED: undefined,
     ORDER_DAILY_CAP: '20',
     ORDER_RATE_PER_HOUR: '10',
     ORDER_ATTEMPT_PER_HOUR: '40',
@@ -975,6 +979,7 @@ test('the sample uses the specified published invitation and omits payment and o
 
 test('review checkout uses the catalog price and never creates a production order', async t => {
   const { base } = await listen(t, {
+    CARD_PAYMENT_ENABLED: 'true',
     PORTONE_MODE: 'TEST', PORTONE_KICC_REVIEW_ENABLED: 'true',
     PORTONE_KICC_REVIEW_STORE_ID: 'store-review', PORTONE_KICC_REVIEW_CHANNEL_KEY: 'review',
   })
@@ -996,6 +1001,7 @@ test('review checkout uses the catalog price and never creates a production orde
 
 test('live checkout verifies PortOne and only advances an unpaid card order once', async t => {
   const { base, directory } = await listen(t, {
+    CARD_PAYMENT_ENABLED: 'true',
     PORTONE_MODE: 'LIVE', PORTONE_LIVE_STORE_ID: 'store-1', PORTONE_LIVE_CHANNEL_KEY: 'live',
     PORTONE_LIVE_API_SECRET: 'private-secret', ORDER_WEBHOOK_URL: '',
   })
@@ -1096,6 +1102,7 @@ async function waitUntil(predicate, ms = 3000) {
 
 function liveCardEnv(extra = {}) {
   return {
+    CARD_PAYMENT_ENABLED: 'true',
     PORTONE_MODE: 'LIVE', PORTONE_LIVE_STORE_ID: 'store-1', PORTONE_LIVE_CHANNEL_KEY: 'live',
     PORTONE_LIVE_API_SECRET: 'private-secret', ORDER_WEBHOOK_URL: '',
     ...extra,
@@ -1221,4 +1228,52 @@ test('card payment stays confirmed when mail is unconfigured or SMTP fails', asy
   assert.ok(detail.events.some(event => event.kind === 'payment_mail'))
   assert.ok(detail.events.some(event => event.kind === 'mail' && String(event.detail).includes('"ok":false')))
   assert.equal(smtp.messages.length, 0)
+})
+
+test('unset price env vars default every theme to 8900', async t => {
+  const { base } = await listen(t, {
+    ORDER_PRICE_KRW: undefined,
+    ORDER_PRICE_STORYBOOK_KRW: undefined,
+    ORDER_PRICE_THEATER_KRW: undefined,
+    ORDER_PRICE_POPUP_KRW: undefined,
+  })
+  const info = await (await fetch(base + '/api/order-info')).json()
+  assert.equal(info.priceKrw, 8900)
+  assert.equal(info.priceLabel, '8,900원')
+  assert.equal(info.themePrices.storybook.priceKrw, 8900)
+  assert.equal(info.themePrices.theater.priceKrw, 8900)
+  assert.equal(info.themePrices.popup.priceKrw, 8900)
+  assert.equal(info.themePrices.storybook.priceLabel, '8,900원')
+  assert.equal(info.themePrices.theater.priceLabel, '8,900원')
+  assert.equal(info.themePrices.popup.priceLabel, '8,900원')
+  const created = await fetch(base + '/api/orders', { method: 'POST', body: orderForm({ theme: 'popup' }) })
+  const receipt = await created.json()
+  assert.equal(created.status, 201)
+  assert.equal(receipt.amount, 8900)
+  assert.equal(receipt.priceLabel, '8,900원')
+  assert.equal(receipt.bank.name, '테스트은행')
+  assert.equal(receipt.bank.account, '000-0000-0000')
+  assert.equal(receipt.bank.holder, '무비데이')
+})
+
+test('card checkout stays off unless CARD_PAYMENT_ENABLED is true', async t => {
+  const { base } = await listen(t, {
+    PORTONE_MODE: 'LIVE', PORTONE_LIVE_STORE_ID: 'store-1', PORTONE_LIVE_CHANNEL_KEY: 'live',
+    PORTONE_LIVE_API_SECRET: 'private-secret',
+  })
+  const info = await (await fetch(base + '/api/order-info')).json()
+  assert.equal(info.cardMode, null)
+  assert.equal(info.cardPaymentEnabled, false)
+  const blocked = await fetch(base + '/api/orders', { method: 'POST', body: orderForm({ paymentMethod: 'card' }) })
+  assert.equal(blocked.status, 409)
+  const created = await fetch(base + '/api/orders', { method: 'POST', body: orderForm() })
+  const receipt = await created.json()
+  assert.equal(created.status, 201)
+  assert.equal(receipt.bank.configured, true)
+  const status = await (await fetch(base + '/api/orders/access/' + receipt.statusPath.split('/').at(-1))).json()
+  assert.equal(status.card, false)
+  assert.equal(status.cardPaymentEnabled, false)
+  assert.equal(status.bank.account, '000-0000-0000')
+  const start = await fetch(base + '/api/orders/card/start', { method: 'POST', body: JSON.stringify({ design: 'ivory' }) })
+  assert.equal(start.status, 503)
 })

@@ -1,4 +1,4 @@
-import { checkout, paymentConfig, verifyCard } from './portone.js'
+import { cardPaymentEnabled, checkout, paymentConfig, verifyCard } from './portone.js'
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { validatedAccounts } from './guestbook.js'
@@ -65,7 +65,7 @@ function checkedPrice(amount) {
 }
 
 function orderPriceKrw(theme = 'storybook') {
-  const base = checkedPrice(boundedInt('ORDER_PRICE_KRW', 10000, 10_000_000))
+  const base = checkedPrice(boundedInt('ORDER_PRICE_KRW', 8900, 10_000_000))
   if (theme === 'popup' && !process.env.ORDER_PRICE_POPUP_KRW) return orderPriceKrw('theater')
   const key = theme === 'theater' ? 'ORDER_PRICE_THEATER_KRW' : theme === 'popup' ? 'ORDER_PRICE_POPUP_KRW' : 'ORDER_PRICE_STORYBOOK_KRW'
   if (!process.env[key]) return base
@@ -521,7 +521,8 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     const cap = dailyOrderCap()
     const used = countToday.get(seoulMidnight()).total
     json(res, 200, {
-      cardMode: paymentConfig()?.type || null,
+      cardMode: cardPaymentEnabled() ? (paymentConfig()?.type || null) : null,
+      cardPaymentEnabled: cardPaymentEnabled(),
       priceKrw,
       priceLabel: formatKrw(priceKrw),
       themePrices: prices,
@@ -562,7 +563,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     if (theme !== 'storybook' && theme !== 'theater' && theme !== 'popup') throw new OrderError(400, '청첩장 테마를 확인해 주세요.')
     const payload = { design, theme, opening: 'tap' }
     if (input.paymentMethod === 'card') {
-      if (paymentConfig()?.type !== 'LIVE') throw new OrderError(409, '현재 신용카드 주문을 받을 수 없습니다.')
+      if (!cardPaymentEnabled() || paymentConfig()?.type !== 'LIVE') throw new OrderError(409, '현재 신용카드 주문을 받을 수 없습니다.')
       payload.cardId = 'mdi' + randomBytes(16).toString('hex')
     } else if ((input.paymentMethod ?? 'bank') !== 'bank') {
       throw new OrderError(400, '결제 수단을 확인해 주세요.')
@@ -1343,6 +1344,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
       amount: order.amount,
       priceLabel: formatKrw(order.amount),
       card: Boolean(parsedPayload(order).cardId),
+      cardPaymentEnabled: cardPaymentEnabled(),
       bank: !parsedPayload(order).cardId && order.status === 'awaiting_payment' ? bankInstructions() : { configured: false },
       memo: order.number,
       drafts: order.status === 'awaiting_selection' ? drafts.map(file => ({ id: file.id })) : [],
@@ -1570,6 +1572,7 @@ export function orderRoutes({ db, json, sameSite, databasePath, sendRange, drive
     if (!allow(cardAttempts, clientIp(req), Date.now(), hook ? 600 : 120)) throw new OrderError(429, '잠시 후 다시 시도해 주세요.')
     const config = paymentConfig()
     if (!config || (token || hook ? 'LIVE' : 'TEST') !== config.type) throw new OrderError(503, '결제 채널을 사용할 수 없습니다.')
+    if (!hook && !cardPaymentEnabled()) throw new OrderError(503, '현재 신용카드 결제를 사용할 수 없습니다.')
     const input = await readJson(req)
     if (config.type === 'TEST') {
       if (action !== 'start' || !isInvitationDesign(input?.design)) throw new OrderError(400, '청첩장 색상을 선택해 주세요.')

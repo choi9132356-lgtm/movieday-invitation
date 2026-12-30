@@ -376,7 +376,7 @@ test('order sheet rows, updates, and a non-blocking order create', async t => {
   assert.equal(live.rows()[1][6], '2027-05-22 14:00')
   assert.equal(live.rows()[1][7], '메이 가든 2층')
   assert.equal(live.rows()[1][8], '모바일 청첩장')
-  assert.equal(live.rows()[1][9], 10000)
+  assert.equal(live.rows()[1][9], 8900)
   assert.equal(live.rows()[1][10], '김 주문')
   assert.equal(live.rows()[1][11], '결제대기')
   assert.match(live.rows()[1][13], new RegExp('=HYPERLINK\\("http://127\\.0\\.0\\.1:\\d+/admin/orders\\?order=' + order.id + '","관리"\\)'))
