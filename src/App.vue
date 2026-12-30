@@ -292,8 +292,8 @@ function navigateSection(event) {
 </script>
 
 <template>
-  <div v-if="tapOpening && !showStarted" class="theater-start" :data-theme="startTheme">
-    <div class="theater-start-bg" aria-hidden="true">
+  <div v-if="tapOpening && !showStarted" class="theater-start" :class="{ 'theater-start-landscape': coverLandscape }" :data-theme="startTheme">
+    <div v-if="coverLandscape" class="theater-start-bg" aria-hidden="true">
       <img v-if="coverImage" :src="coverImage" alt="">
     </div>
     <div class="theater-start-frame">
@@ -312,7 +312,7 @@ function navigateSection(event) {
 
   <main class="page" :data-design="design">
     <section id="cover" class="cover" :class="{ 'cover-landscape': coverLandscape }" aria-labelledby="names">
-      <img class="storybook-cover" :src="holdHeavyMedia ? null : (coverFailed ? weddingArtwork : coverImage)" :alt="title + ' 표지'" width="1280" height="720" fetchpriority="high" @load="noteCoverShape" @error="mediaFallback($event, invitation.coverFallback); coverFailed = !invitation.coverFallback">
+      <img class="storybook-cover" :src="holdHeavyMedia ? null : (coverFailed ? weddingArtwork : coverImage)" :alt="title + ' 표지'" width="1122" height="1402" fetchpriority="high" @load="noteCoverShape" @error="mediaFallback($event, invitation.coverFallback); coverFailed = !invitation.coverFallback">
       <div class="cover-text">
         <p class="eyebrow">THE WEDDING OF</p>
         <h1 id="names">{{ couple.groom }} <span>&amp;</span> {{ couple.bride }}</h1>
