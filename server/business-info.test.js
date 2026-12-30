@@ -26,7 +26,7 @@ test('order pages can show the studio business info without a mail-order number 
 test('the receipt email states the 24 hour production time', () => {
   const letter = statusLetter({
     groom: '김', bride: '이', number: 'A1', statusUrl: 'https://invite.example/order/s/abc',
-    bank: { configured: false }, priceLabel: '10,000원',
+    bank: { configured: false }, priceLabel: '8,900원',
   })
   assert.ok(letter.text.includes(productionTimeNotice))
 })
@@ -34,7 +34,7 @@ test('the receipt email states the 24 hour production time', () => {
 test('the card payment email confirms the order and starts production', () => {
   const letter = paymentReceivedLetter({
     groom: '김민준', bride: '이서연', number: 'MD261221-ABCD',
-    statusUrl: 'https://invite.example/order/s/abc', priceLabel: '10,000원',
+    statusUrl: 'https://invite.example/order/s/abc', priceLabel: '8,900원',
   })
   assert.equal(letter.subject, 'MD261221-ABCD 청첩장 주문 접수가 완료되었습니다')
   assert.match(letter.text, /안녕하세요, 무비데이스튜디오입니다/)

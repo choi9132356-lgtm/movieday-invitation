@@ -1,5 +1,10 @@
 import { invitationDesign } from '../src/invitation-designs.js'
 
+export function cardPaymentEnabled(env = process.env) {
+  const raw = String(env.CARD_PAYMENT_ENABLED || '').trim().toLowerCase()
+  return raw === 'true' || raw === '1' || raw === 'yes'
+}
+
 export function paymentConfig(env = process.env) {
   const type = env.PORTONE_MODE?.trim().toUpperCase() || 'TEST'
   if (type === 'TEST' && env.PORTONE_KICC_REVIEW_ENABLED === 'true') {
